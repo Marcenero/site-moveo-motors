@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Edit, CheckCircle, Eye, X, AlertTriangle } from "lucide-react";
 
 import type { Veiculo } from "../../../types/veiculo";
+import { logError } from "../../../lib/logger";
 
 type AcoesProps = {
     veiculo: Veiculo;
@@ -69,7 +70,10 @@ export default function Acoes({ veiculo, marcarComoVendido }: AcoesProps) {
                 setErroVenda("Não foi possível confirmar a venda. Tente novamente.");
             }
         } catch (error) {
-            console.error("Erro ao confirmar venda:", error);
+            logError("vehicle_sale_confirmation_failed", error, {
+                component: "vehicle_actions",
+                operation: "confirmar_venda",
+            });
 
             setErroVenda("Ocorreu um erro ao confirmar a venda. Verifique sua conexão e tente novamente.");
         } finally {
