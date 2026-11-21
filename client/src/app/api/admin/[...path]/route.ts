@@ -36,8 +36,7 @@ function rotaPermitida(metodo: string, path: string[]): boolean {
     if (metodo === "POST") {
         return (
             caminho === "/veiculos" ||
-            caminho === "/veiculos/upload-imagens" ||
-            caminho === "/audit/login"
+            caminho === "/veiculos/upload-imagens"
         );
     }
 
