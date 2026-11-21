@@ -1,6 +1,6 @@
 # Estado da auditoria LGPD — Moveo Motors
 
-**Atualização:** 21/11/2026 · **Pipeline:** B — Legacy Retrofit · **Estado:** L1–L14 concluídos quanto às atividades de diagnóstico; remediação não iniciada.
+**Atualização:** 21/11/2026 · **Pipeline:** B — Legacy Retrofit · **Estado:** L1–L14 concluídos quanto ao diagnóstico; remediação iniciada, com R1, R2.2 e R3 executados localmente e validações pendentes.
 
 ## Informações gerais e escopo
 
@@ -12,6 +12,7 @@ Diagnóstico baseado no repositório e confirmações do usuário; sem acesso a 
 - Google Analytics e Meta Pixel estão inativos em produção. A loja ainda não recebe contatos WhatsApp originados do site.
 - Avaliação de veículos, consignação e financiamento fora do site não foram confirmados.
 - Não há pessoa ou canal específico de privacidade definido; canais gerais e seu funcionamento para pedidos exigem verificação. Enquadramento ATPP e público menor de idade são desconhecidos.
+- Para A02, usuário informa plano Supabase Free, gravação adicional de Auth Audit Logs no PostgreSQL desligada e eventos Auth ainda não localizados em sua verificação; conteúdo, acesso, período e suficiência continuam pendentes.
 
 ## Progresso e artefatos
 
@@ -22,7 +23,7 @@ Diagnóstico baseado no repositório e confirmações do usuário; sem acesso a 
 - **L5 diagnóstico técnico preliminar concluído e aprovado:** [fornecedores](vendors/inventario.md), [checklist contratual](vendors/checklist-dpa.md) e [transferências](transfers/avaliacoes.md). Aprovação não valida fornecedores, contratos, regiões ou mecanismos; Vercel e Render não estão confirmadas como prestadoras ativas.
 - **L6 análise técnica preliminar concluída e aprovada:** [retenção e anonimização](retention.md). Prazos, bases, cópias, procedimentos e aplicabilidade legal permanecem pendentes; nenhuma exclusão foi executada.
 - **L7 diagnóstico técnico preliminar concluído e aprovado:** [ECA Digital](eca-digital.md) e [preferências e consentimento](consent/avaliacao.md). Incidência do ECA Digital e classificação editorial exigem validação; ledger e aferição de idade não têm necessidade demonstrada hoje.
-- **L8 diagnóstico técnico preliminar concluído e aprovado:** [criptografia e chaves](security/criptografia-e-chaves.md) e [auditoria](security/logs-auditoria.md). TLS, permissões, chaves e proteção em repouso permanecem não verificados; criação sem evento e login sem chamada identificada continuam no plano de correções futuras.
+- **L8 diagnóstico técnico preliminar concluído e aprovado:** [criptografia e chaves](security/criptografia-e-chaves.md) e [auditoria](security/logs-auditoria.md). TLS, permissões, chaves e proteção em repouso permanecem não verificados; as lacunas de criação e login foram tratadas nas rodadas de remediação abaixo, com validações ainda pendentes.
 - **L9 diagnóstico técnico preliminar concluído e aprovado:** [procedimento DSAR proposto](dsar/workflow.md). Canal específico, responsável, enquadramento ATPP, rotinas e prazos permanecem pendentes; nenhum atendimento real foi realizado.
 - **L10 diagnóstico preparatório concluído e aprovado:** [runbook](incidents/runbook.md), modelos para [ANPD](incidents/modelo-anpd.md) e [titular](incidents/modelo-titular.md), e [registro vazio](incidents/registro-modelo.md). Não houve incidente real ou suspeito informado; responsabilidades e adoção operacional continuam pendentes.
 - **L11 registro técnico preliminar concluído e aprovado:** [ROPA](ROPA.md), interno e não validado juridicamente. Identidade do controlador, bases, LIAs, canal, fornecedores, retenção e transferências continuam pendentes de confirmação.
@@ -32,15 +33,23 @@ Diagnóstico baseado no repositório e confirmações do usuário; sem acesso a 
 
 ## Pendências externas prioritárias
 
-Confirmar entidade controladora, porte, receita e grupo econômico; avaliar risco para a operação integral; definir canal, responsável e atendimento a titulares e eventual encarregado. Confirmar contratos, retenção, cópias e transferências; validar bases, LIAs e prazos por categoria. Avaliar público, classificação editorial e necessidade de RIPD específico, ainda indeterminada; confirmar transporte, repouso, chaves e privilégios. Seguem abertas as lacunas técnicas de auditoria da criação e de login. Rever banner enquanto rastreadores estão inativos. Detalhes e critérios em [gaps](gaps.md).
+Confirmar entidade controladora, porte, receita e grupo econômico; avaliar risco para a operação integral; definir canal, responsável e atendimento a titulares e eventual encarregado. Confirmar contratos, retenção, cópias e transferências; validar bases, LIAs e prazos por categoria. Avaliar público, classificação editorial e necessidade de RIPD específico, ainda indeterminada; confirmar transporte, repouso, chaves e privilégios. Validar integração da auditoria de criação e a suficiência dos logs de login; A08 ainda exige verificação operacional. Rever banner enquanto rastreadores estão inativos. Detalhes e critérios em [gaps](gaps.md).
 
 O [ROPA](ROPA.md) permanece interno e preliminar, sujeito à validação; a [triagem RIPD](RIPD/triagem.md) não é relatório completo e não decidiu dispensa definitiva. A [minuta de política](policies/privacy-policy-v1-draft.md) permanece não publicada. O procedimento DSAR e o plano de incidentes não foram implantados; nenhum incidente real ou suspeito foi informado.
 
-Nenhuma mudança em aplicação, banco, infraestrutura, autenticação, configurações ou Política de Privacidade foi realizada nesta etapa; nenhum contato foi publicado e nenhuma pessoa foi designada. A conclusão documental do Pipeline B **não comprova conformidade integral**.
+No diagnóstico L1–L14 não houve mudança em aplicação, banco, infraestrutura, autenticação, configurações ou Política de Privacidade; as alterações posteriores na aplicação estão descritas abaixo. Nenhum contato foi publicado e nenhuma pessoa foi designada. A conclusão documental do Pipeline B **não comprova conformidade integral**.
+
+## Histórico de remediação
+
+- **R1 — A01 e A04:** `VEICULO_CRIADO` integrado à transação e três testes sintéticos aprovados; falta teste de integração PostgreSQL autorizado. Documento de segurança atualizado para PostgreSQL e Auth no Supabase; TLS, permissões, backups e regiões não foram verificados. Evidência: [revisão de código](https://github.com/Marcenero/site-moveo-motors/commit/0ac5c63).
+- **R2/R2.2 — A02:** escolhidos provisoriamente os logs nativos Supabase Auth; removidos `POST /audit/login` e permissão no proxy; dez testes sintéticos aprovados. Acesso, conteúdo, retenção e suficiência dos logs aguardam confirmação; eles não comprovam a autorização por `ADMIN_EMAILS`. Evidência: [revisão de código](https://github.com/Marcenero/site-moveo-motors/commit/0b18cac).
+- **R3 — A08:** logger estruturado substitui o registro direto do objeto de erro na confirmação de venda; sanitizador Sentry ampliado para padrões sensíveis; treze testes locais aprovados. Ativação, acesso, retenção e outros fluxos de telemetria permanecem não verificados; item parcialmente atendido. Evidência: [revisão de código](https://github.com/Marcenero/site-moveo-motors/commit/f62459f).
+
+Essas evidências são de implementação e teste local, sem demonstração de deploy, configuração produtiva ou validação jurídica. Os testes sintéticos não comprovam integração com serviços reais. As pendências e seus critérios permanecem em [gaps.md](gaps.md).
 
 ## Próxima fase
 
-Após revisão e instrução do usuário: implementação das correções priorizadas e validação operacional/jurídica conforme dependências e evidências de [gaps.md](gaps.md). A publicação de política e o acesso a ambientes ou dados privados dependem de autorização apropriada.
+Após revisão e instrução do usuário: continuar as correções priorizadas e as validações operacionais e jurídicas conforme dependências e evidências de [gaps.md](gaps.md). A publicação de política e o acesso a ambientes ou dados privados dependem de autorização apropriada.
 
 **Revisão documental posterior ao L14:** seção de gatilhos futuros acrescentada em [gaps.md](gaps.md), mantendo as 21 pendências e seu estado. Nenhuma conclusão jurídica, correção ou validação operacional foi alterada.
 
