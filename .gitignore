@@ -53,5 +53,6 @@ lerna-debug.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Docs LGPD
+# Docs LGPD e worktree
 .lgpd/
+.worktrees/
