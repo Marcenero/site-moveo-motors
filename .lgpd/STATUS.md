@@ -1,6 +1,6 @@
 # Estado da auditoria LGPD — Moveo Motors
 
-**Atualização:** 21/11/2026 · **Pipeline:** B — Legacy Retrofit · **Estado:** L1–L14 concluídos quanto ao diagnóstico; remediação iniciada, com R1, R2.2 e R3 executados localmente e validações pendentes.
+**Atualização:** 21/11/2026 · **Pipeline:** B — Legacy Retrofit · **Estado:** L1–L14 concluídos quanto ao diagnóstico; ciclo inicial de remediação R1–R4 encerrado, com pendências e validações ainda abertas.
 
 ## Informações gerais e escopo
 
@@ -33,7 +33,7 @@ Diagnóstico baseado no repositório e confirmações do usuário; sem acesso a 
 
 ## Pendências externas prioritárias
 
-Confirmar entidade controladora, porte, receita e grupo econômico; avaliar risco para a operação integral; definir canal, responsável e atendimento a titulares e eventual encarregado. Confirmar contratos, retenção, cópias e transferências; validar bases, LIAs e prazos por categoria. Avaliar público, classificação editorial e necessidade de RIPD específico, ainda indeterminada; confirmar transporte, repouso, chaves e privilégios. Validar integração da auditoria de criação e a suficiência dos logs de login; A08 ainda exige verificação operacional. Rever banner enquanto rastreadores estão inativos. Detalhes e critérios em [gaps](gaps.md).
+Confirmar entidade controladora, porte, receita e grupo econômico; avaliar risco para a operação integral; definir canal, responsável e atendimento a titulares e eventual encarregado. Confirmar contratos, retenção, cópias e transferências; validar bases, LIAs e prazos por categoria. Avaliar público, classificação editorial e necessidade de RIPD específico, ainda indeterminada; confirmar transporte, repouso, chaves e privilégios. Validar integração da auditoria de criação e a suficiência dos logs de login; A08 ainda exige verificação operacional. A03 permanece aberta por recuperação durável, concorrência e integração pendentes. Rever banner enquanto rastreadores estão inativos. Detalhes e critérios em [gaps](gaps.md).
 
 O [ROPA](ROPA.md) permanece interno e preliminar, sujeito à validação; a [triagem RIPD](RIPD/triagem.md) não é relatório completo e não decidiu dispensa definitiva. A [minuta de política](policies/privacy-policy-v1-draft.md) permanece não publicada. O procedimento DSAR e o plano de incidentes não foram implantados; nenhum incidente real ou suspeito foi informado.
 
@@ -44,6 +44,8 @@ No diagnóstico L1–L14 não houve mudança em aplicação, banco, infraestrutu
 - **R1 — A01 e A04:** `VEICULO_CRIADO` integrado à transação e três testes sintéticos aprovados; falta teste de integração PostgreSQL autorizado. Documento de segurança atualizado para PostgreSQL e Auth no Supabase; TLS, permissões, backups e regiões não foram verificados. Evidência: [revisão de código](https://github.com/Marcenero/site-moveo-motors/commit/0ac5c63).
 - **R2/R2.2 — A02:** escolhidos provisoriamente os logs nativos Supabase Auth; removidos `POST /audit/login` e permissão no proxy; dez testes sintéticos aprovados. Acesso, conteúdo, retenção e suficiência dos logs aguardam confirmação; eles não comprovam a autorização por `ADMIN_EMAILS`. Evidência: [revisão de código](https://github.com/Marcenero/site-moveo-motors/commit/0b18cac).
 - **R3 — A08:** logger estruturado substitui o registro direto do objeto de erro na confirmação de venda; sanitizador Sentry ampliado para padrões sensíveis; treze testes locais aprovados. Ativação, acesso, retenção e outros fluxos de telemetria permanecem não verificados; item parcialmente atendido. Evidência: [revisão de código](https://github.com/Marcenero/site-moveo-motors/commit/f62459f).
+- **R4.1–R4.2 — A03:** diagnóstico identificou perda potencial das referências após cascata; tratamento da resposta, falhas e avisos e comparação de identidade dos objetos foram implementados e testados sinteticamente. R4.2 concluído tecnicamente; integração com PostgreSQL e Storage não verificada. Evidência: [revisão de código](https://github.com/Marcenero/site-moveo-motors/commit/79ddc81).
+- **R4.3 — A03:** diagnóstico e planejamento encerrados sem implementação diante da ausência de unicidade global dos caminhos e do risco de concorrência. Não foram criadas tabela, migration ou rotina de recuperação durável. A03 permanece aberta com requisitos de continuidade em [gaps](gaps.md).
 
 Essas evidências são de implementação e teste local, sem demonstração de deploy, configuração produtiva ou validação jurídica. Os testes sintéticos não comprovam integração com serviços reais. As pendências e seus critérios permanecem em [gaps.md](gaps.md).
 
