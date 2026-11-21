@@ -8,6 +8,7 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../services/prisma.js";
 
 import { registrarAuditoria } from "../services/audit.js";
+import { criarVeiculoComAuditoria } from "../services/criarVeiculo.js";
 import { capturarErro } from "../services/monitoring.js";
 import { logError } from "../services/logger.js";
 
@@ -285,8 +286,10 @@ router.post("/", exigirAdmin, async (req, res) => {
     const { imagens, ...dadosVeiculo } = resultado.data;
 
     try {
-        const veiculo = await prisma.veiculo.create({
-            data: {
+        const veiculo = await criarVeiculoComAuditoria(
+            prisma,
+            registrarAuditoria,
+            {
                 ...dadosVeiculo,
 
                 ...(imagens.length > 0
@@ -300,11 +303,8 @@ router.post("/", exigirAdmin, async (req, res) => {
                       }
                     : {}),
             },
-
-            include: {
-                imagens: true,
-            },
-        });
+            res.locals.usuario.id
+        );
         return res.status(201).json({
             ok: true,
             veiculo,
