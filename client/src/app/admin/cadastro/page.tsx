@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
     GaleriaOrdenavel,
@@ -8,6 +8,13 @@ import {
     type FotoEdicao,
 } from "../../../components/admin/veiculos/GaleriaOrdenavel";
 import { adminFetch } from "../../../lib/adminFetch";
+import {
+    FORMATOS_IMAGEM_ACEITOS,
+    LIMITE_IMAGEM_MB,
+    LIMITE_IMAGENS,
+    uploadImagensNoBackend,
+    usePreviewsImagens,
+} from "../../../lib/imagensVeiculo";
 import { logError } from "../../../lib/logger";
 
 type DadosVeiculoFormulario = {
@@ -26,60 +33,6 @@ type DadosVeiculoFormulario = {
 };
 
 type ImagemSelecionada = FotoEdicao & { arquivo: File };
-
-const TIPOS_PERMITIDOS = new Set(["image/jpeg", "image/png", "image/webp"]);
-const TAMANHO_MAXIMO = 5 * 1024 * 1024;
-const LIMITE_IMAGENS = 20;
-
-function urlImagemValida(valor: unknown): valor is string {
-    if (typeof valor !== "string" || valor.length > 2048) return false;
-
-    try {
-        const { protocol } = new URL(valor);
-        return protocol === "https:" || protocol === "http:";
-    } catch {
-        return false;
-    }
-}
-
-async function uploadImagensNoBackend(arquivos: File[]): Promise<string[]> {
-    const formData = new FormData();
-    arquivos.forEach((arquivo) => formData.append("imagens", arquivo));
-
-    const resposta = await adminFetch("/veiculos/upload-imagens", {
-        method: "POST",
-        body: formData,
-    });
-
-    if (!resposta.ok) {
-        if (resposta.status === 401) throw new Error("Sua sessão expirou. Faça login novamente.");
-        if (resposta.status === 403)
-            throw new Error("Você não possui permissão para enviar imagens.");
-        if (resposta.status === 429) {
-            throw new Error(
-                "Muitos uploads foram realizados. Aguarde alguns minutos e tente novamente."
-            );
-        }
-        const dadosErro = await resposta.json().catch(() => null);
-        throw new Error(dadosErro?.erro || dadosErro?.error || "Erro ao enviar imagens.");
-    }
-
-    const dados: unknown = await resposta.json();
-    if (
-        typeof dados !== "object" ||
-        dados === null ||
-        !("urls" in dados) ||
-        !Array.isArray(dados.urls) ||
-        !dados.urls.every(urlImagemValida)
-    ) {
-        throw new Error("O servidor retornou uma lista de imagens inválida.");
-    }
-    if (dados.urls.length !== arquivos.length) {
-        throw new Error("O servidor retornou uma quantidade de imagens diferente da enviada.");
-    }
-
-    return dados.urls;
-}
 
 function CampoObrigatorio({ children }: { children: ReactNode }) {
     return (
@@ -120,47 +73,18 @@ export default function CadastrarVeiculoPage() {
     const [erro, setErro] = useState("");
     const [avisoImagens, setAvisoImagens] = useState("");
     const [imagensSelecionadas, setImagensSelecionadas] = useState<ImagemSelecionada[]>([]);
-    const previewUrlsRef = useRef(new Set<string>());
+    const { adicionarPreviews, revogarPreview } = usePreviewsImagens();
     const [outrasInfos, setOutrasInfos] = useState<string[]>([]);
     const [novaInfo, setNovaInfo] = useState("");
     const [modalAberto, setModalAberto] = useState(false);
     const [dadosRevisao, setDadosRevisao] = useState<DadosVeiculoFormulario | null>(null);
 
-    useEffect(() => {
-        const urls = previewUrlsRef.current;
-        return () => {
-            urls.forEach((url) => URL.revokeObjectURL(url));
-            urls.clear();
-        };
-    }, []);
-
     function adicionarImagens(arquivos: File[]) {
         if (enviandoRef.current) return;
 
-        const validos = arquivos.filter(
-            (arquivo) =>
-                TIPOS_PERMITIDOS.has(arquivo.type) &&
-                arquivo.size > 0 &&
-                arquivo.size <= TAMANHO_MAXIMO
-        );
-        const vagas = LIMITE_IMAGENS - previewUrlsRef.current.size;
-        const avisos = [];
-        if (validos.length !== arquivos.length) {
-            avisos.push(
-                "Algumas imagens foram ignoradas. Utilize JPEG, PNG ou WebP, com até 5 MB por arquivo."
-            );
-        }
-        if (validos.length > vagas) {
-            avisos.push("As imagens excedentes foram ignoradas. O limite é de 20 fotografias.");
-        }
-        setAvisoImagens(avisos.join(" "));
-
-        const novasImagens = validos.slice(0, vagas).map((arquivo) => {
-            const url = URL.createObjectURL(arquivo);
-            previewUrlsRef.current.add(url);
-            return { chave: crypto.randomUUID(), arquivo, url };
-        });
-        setImagensSelecionadas((atuais) => [...atuais, ...novasImagens]);
+        const { fotos, aviso } = adicionarPreviews(arquivos);
+        setAvisoImagens(aviso);
+        setImagensSelecionadas((atuais) => [...atuais, ...fotos]);
     }
 
     function removerImagem(chave: string) {
@@ -169,8 +93,7 @@ export default function CadastrarVeiculoPage() {
         const imagem = imagensSelecionadas.find((item) => item.chave === chave);
         if (!imagem) return;
         setImagensSelecionadas((atuais) => atuais.filter((item) => item.chave !== chave));
-        URL.revokeObjectURL(imagem.url);
-        previewUrlsRef.current.delete(imagem.url);
+        revogarPreview(imagem.url);
         setAvisoImagens("");
     }
 
@@ -211,12 +134,9 @@ export default function CadastrarVeiculoPage() {
         setErro("");
         setCarregando(true);
         try {
-            let imagens: string[] = [];
-            if (imagensSelecionadas.length > 0) {
-                imagens = await uploadImagensNoBackend(
-                    imagensSelecionadas.map((imagem) => imagem.arquivo)
-                );
-            }
+            const imagens = await uploadImagensNoBackend(
+                imagensSelecionadas.map((imagem) => imagem.arquivo)
+            );
             const resposta = await adminFetch("/veiculos", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -379,7 +299,7 @@ export default function CadastrarVeiculoPage() {
                                 Adicionar imagens
                                 <input
                                     type="file"
-                                    accept="image/jpeg,image/png,image/webp"
+                                    accept={FORMATOS_IMAGEM_ACEITOS}
                                     multiple
                                     disabled={carregando || modalAberto}
                                     onChange={(event) => {
@@ -390,8 +310,8 @@ export default function CadastrarVeiculoPage() {
                                 />
                             </label>
                             <p className="mt-2 text-xs text-gray-500">
-                                Selecione até {LIMITE_IMAGENS} imagens JPEG, PNG ou WebP de até
-                                5 MB cada. A primeira será a foto principal.
+                                Selecione até {LIMITE_IMAGENS} imagens JPEG, PNG ou WebP de até{" "}
+                                {LIMITE_IMAGEM_MB} MB cada. A primeira será a foto principal.
                             </p>
                             {imagensSelecionadas.length === LIMITE_IMAGENS && (
                                 <p role="status" className="mt-2 text-sm text-gray-700">

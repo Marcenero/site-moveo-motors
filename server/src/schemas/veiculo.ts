@@ -1,7 +1,9 @@
 import { z, ZodLazy } from "zod";
+import { LIMITE_IMAGENS } from "./limitesImagens.js";
 
 const ANO_MINIMO = 1900;
 const ANO_MAXIMO = new Date().getFullYear() + 1;
+const ERRO_LIMITE_IMAGENS = `São permitidas no máximo ${LIMITE_IMAGENS} imagens.`;
 
 function numeroNormalizado(schema: z.ZodNumber) {
     return z.preprocess((valor) => {
@@ -77,8 +79,8 @@ const imagensSchema = z
             error: "URL de imagem muito longa.",
         })
     )
-    .max(20, {
-        error: "São permitidas ao máximo 20 imagens.",
+    .max(LIMITE_IMAGENS, {
+        error: ERRO_LIMITE_IMAGENS,
     });
 
 const camposVeiculo = {
@@ -238,7 +240,9 @@ const imagemEdicaoSchema = z.union([
 export const atualizarVeiculoSchema = z
     .strictObject({
         ...camposVeiculo,
-        imagens: z.array(imagemEdicaoSchema).max(20),
+        imagens: z.array(imagemEdicaoSchema).max(LIMITE_IMAGENS, {
+            error: ERRO_LIMITE_IMAGENS,
+        }),
     })
     .partial()
     .refine((dados) => Object.keys(dados).length > 0, {

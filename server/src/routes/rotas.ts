@@ -12,12 +12,13 @@ import { criarVeiculoComAuditoria } from "../services/criarVeiculo.js";
 import { capturarErro } from "../services/monitoring.js";
 import { logError, logInfo } from "../services/logger.js";
 
-import multer from "multer";
 import sharp, { type Metadata } from "sharp";
 
 import { exigirAdmin } from "../middlewares/exigirAdmin.js";
+import { receberImagens } from "../middlewares/uploadImagens.js";
 import { rateLimit } from "express-rate-limit";
 
+import { FORMATOS_IMAGEM } from "../schemas/limitesImagens.js";
 import {
     atualizarVeiculoSchema,
     criarVeiculoSchema,
@@ -30,8 +31,6 @@ const router = Router();
 const MAX_IMAGE_WIDTH = 8000;
 const MAX_IMAGE_HEIGHT = 8000;
 const MAX_IMAGE_PIXELS = 40_000_000;
-
-const FORMATOS_IMAGEM = new Set(["jpeg", "png", "webp"]);
 
 /* Funções */
 function extrairCaminhoStorageDaUrl(url: string) {
@@ -213,7 +212,7 @@ async function validarImagem(arquivo: Express.Multer.File) {
         throw new Error("Não foi possível identificar as dimensões da imagem.");
     }
 
-    if (!FORMATOS_IMAGEM.has(format)) {
+    if (!FORMATOS_IMAGEM.includes(format)) {
         throw new Error("Formato real da imagem não permitido.");
     }
 
@@ -337,29 +336,6 @@ router.post("/", exigirAdmin, async (req, res) => {
 });
 
 /* Rota para upload de imagens no cadastro */
-const upload = multer({
-    storage: multer.memoryStorage(),
-
-    limits: {
-        fileSize: 8 * 1024 * 1024,
-        files: 20,
-        fields: 0,
-        parts: 20,
-    },
-
-    fileFilter: (req, file, callback) => {
-        const tiposPermitidos = ["image/jpeg", "image/png", "image/webp"];
-
-        if (!tiposPermitidos.includes(file.mimetype)) {
-            return callback(
-                new Error("Formato de imagem não permitido. Utilize JPG, PNG ou WebP.")
-            );
-        }
-
-        callback(null, true);
-    },
-});
-
 const limiteUpload = rateLimit({
     windowMs: 15 * 60 * 1000,
 
@@ -382,7 +358,7 @@ router.post(
     "/upload-imagens",
     exigirAdmin,
     limiteUpload,
-    upload.array("imagens", 20),
+    receberImagens,
     async (req, res) => {
         const caminhosEnviados: string[] = [];
 

@@ -11,7 +11,11 @@ export async function criarVeiculoComAuditoria(
     return prisma.$transaction(async (tx) => {
         const veiculo = await tx.veiculo.create({
             data: dados,
-            include: { imagens: true },
+            include: {
+                imagens: {
+                    orderBy: [{ ordem: "asc" }, { id: "asc" }],
+                },
+            },
         });
 
         await registrar(
