@@ -9,10 +9,12 @@
     "description": "",
     "main": "index.js",
     "scripts": {
-        "test": "echo \"Error: no test specified\" && exit 1",
+        "test": "npm run test -w server",
         "dev:client": "npm run dev -w client",
         "dev:server": "npm run dev -w server",
         "build:client": "npm run build -w client",
+        "build:server": "npm run build:local -w server",
+        "typecheck:server": "npm run typecheck -w server",
         "start:client": "npm run start -w client",
         "format": "prettier --write .",
         "format:check": "prettier --check ."
