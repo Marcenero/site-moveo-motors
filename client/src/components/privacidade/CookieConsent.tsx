@@ -201,12 +201,15 @@ export default function CookieConsent() {
 }
 
 function TrackingScripts() {
-    const googleAnalyticsId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID;
-    const metaPixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID;
+    const googleAnalyticsId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID?.trim();
+    const metaPixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim();
+
+    const isGoogleAnalyticsEnabled = /^G-[A-Z0-9]+$/.test(googleAnalyticsId ?? "");
+    const isMetaPixelEnabled = /^\d+$/.test(metaPixelId ?? "");
 
     return (
         <>
-            {googleAnalyticsId && (
+            {isGoogleAnalyticsEnabled && (
                 <>
                     <Script
                         src={`https://www.googletagmanager.com/gtag/js?id=${googleAnalyticsId}`}
@@ -232,7 +235,7 @@ function TrackingScripts() {
                 </>
             )}
 
-            {metaPixelId && (
+            {isMetaPixelEnabled && (
                 <Script
                     id="meta-pixel"
                     strategy="afterInteractive"
