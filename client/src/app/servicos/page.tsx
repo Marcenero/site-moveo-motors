@@ -14,11 +14,6 @@ import Header from "../../components/layout/Header";
 import Footer from "../../components/layout/Footer";
 import Breadcrumbs from "../../components/layout/Breadcrumbs";
 
-const whatsappNumber = "5511NUMERO";
-
-function buildWhatsappLink(message: string) {
-    return `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`;
-}
 
 type DestaqueServico = "white" | "gold" | "black";
 
@@ -63,7 +58,7 @@ const servicos: Servico[] = [
             "Acompanhamento durante a negociação",
         ],
         botao: "Quero consignar",
-        href: /*buildWhatsappLink("Olá! Tenho interesse em consignar meu veículo.")*/ "/servicos",
+        href: "/servicos",
         destaque: "gold",
         icone: Handshake,
     },
@@ -79,7 +74,7 @@ const servicos: Servico[] = [
             "Possibilidade de venda ou troca",
         ],
         botao: "Avaliar meu usado",
-        href: /*buildWhatsappLink("Olá! Gostaria de avaliar meu usado.")*/ "/servicos",
+        href: "/servicos",
         destaque: "white",
         icone: ClipboardCheck,
     },
@@ -95,7 +90,7 @@ const servicos: Servico[] = [
             "Condições sujeitas à análise de crédito",
         ],
         botao: "Consultar opções",
-        href: /*buildWhatsappLink("Olá! Gostaria de discutir um financiamento.")*/ "/servicos",
+        href: "/servicos",
         destaque: "white",
         icone: Landmark,
     },
@@ -276,7 +271,6 @@ export default function ServicosPage() {
 
                     <div className="flex flex-wrap gap-3">
                         <a
-                            //href={buildWhatsappLink("Olá! Gostaria de falar com a Moveo.")}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-2 rounded-xl bg-black px-6 py-4 text-xs font-black uppercase tracking-wider text-[#D9A300] transition hover:bg-white hover:text-black"

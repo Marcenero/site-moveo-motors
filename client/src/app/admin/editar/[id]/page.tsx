@@ -8,6 +8,14 @@ import { ArrowLeft } from "lucide-react";
 import type { Veiculo } from "../../../../types/veiculo";
 
 import { adminFetch } from "../../../../lib/adminFetch";
+import {
+    FORMATOS_IMAGEM_ACEITOS,
+    LIMITE_IMAGEM_MB,
+    LIMITE_IMAGENS,
+    uploadImagensNoBackend,
+    useOperacaoImagens,
+    usePreviewsImagens,
+} from "../../../../lib/imagensVeiculo";
 import { logError } from "../../../../lib/logger";
 import { getPublicApiUrl } from "../../../../lib/env.client";
 
@@ -67,39 +75,6 @@ function formatarKm(valor: string) {
     return `${new Intl.NumberFormat("pt-BR").format(numero)} km`;
 }
 
-async function uploadImagensNoBackend(arquivos: File[]): Promise<string[]> {
-    if (arquivos.length === 0) return [];
-
-    const formData = new FormData();
-
-    arquivos.forEach((arquivo) => {
-        formData.append("imagens", arquivo);
-    });
-
-    const resposta = await adminFetch("/veiculos/upload-imagens", {
-        method: "POST",
-        body: formData,
-    });
-
-    if (!resposta.ok) {
-        const dados = await resposta.json().catch(() => null);
-
-        throw new Error(dados?.erro ?? `Erro ao enviar fotografias (HTTP ${resposta.status}).`);
-    }
-
-    const dados = await resposta.json();
-
-    if (
-        !Array.isArray(dados.urls) ||
-        dados.urls.length !== arquivos.length ||
-        !dados.urls.every((url: unknown) => typeof url === "string")
-    ) {
-        throw new Error("Resposta inválida do upload de imagens.");
-    }
-
-    return dados.urls;
-}
-
 export default function EditarVeiculoPage() {
     const router = useRouter();
     const params = useParams();
@@ -109,6 +84,7 @@ export default function EditarVeiculoPage() {
     const [veiculo, setVeiculo] = useState<Veiculo | null>(null);
     const [carregando, setCarregando] = useState(true);
     const [salvando, setSalvando] = useState(false);
+    const enviandoRef = useRef(false);
     const [erro, setErro] = useState("");
 
     const [modalAberto, setModalAberto] = useState(false);
@@ -117,16 +93,8 @@ export default function EditarVeiculoPage() {
     const [fotos, setFotos] = useState<FotoEdicao[]>([]);
     const [avisoFotos, setAvisoFotos] = useState("");
 
-    const previewUrlsRef = useRef<Set<string>>(new Set());
-
-    useEffect(() => {
-        const urls = previewUrlsRef.current;
-
-        return () => {
-            urls.forEach((url) => URL.revokeObjectURL(url));
-            urls.clear();
-        };
-    }, []);
+    const { adicionarPreviews, revogarPreview } = usePreviewsImagens();
+    const operacoes = useOperacaoImagens("EDICAO", typeof id === "string" ? id : undefined);
 
     useEffect(() => {
         async function buscarVeiculo() {
@@ -168,53 +136,24 @@ export default function EditarVeiculoPage() {
     }, [id]);
 
     function adicionarFotos(arquivos: File[]) {
-        const tiposPermitidos = new Set(["image/jpeg", "image/png", "image/webp"]);
+        if (enviandoRef.current) return;
 
-        const tamanhoMaximo = 5 * 1024 * 1024;
-        const vagas = Math.max(0, 20 - fotos.length);
-        const arquivosValidos = arquivos.filter(
-            (arquivo) =>
-                tiposPermitidos.has(arquivo.type) &&
-                arquivo.size > 0 &&
-                arquivo.size <= tamanhoMaximo
-        );
-
-        const selecionados = arquivosValidos.slice(0, vagas);
-
-        setAvisoFotos(
-            selecionados.length !== arquivos.length
-                ? "Algumas imagens foram ignoradas. Limite de 20 fotos, com até 5MB por imagem (JPEG, PNG ou WebP)."
-                : ""
-        );
-
-        const novasFotos: FotoEdicao[] = selecionados.map((arquivo) => {
-            const url = URL.createObjectURL(arquivo);
-
-            previewUrlsRef.current.add(url);
-
-            return {
-                chave: crypto.randomUUID(),
-                arquivo,
-                url,
-            };
-        });
-
+        const { fotos: novasFotos, aviso } = adicionarPreviews(arquivos, fotos.length);
+        setAvisoFotos(aviso);
         setFotos((atuais) => [...atuais, ...novasFotos]);
     }
 
     function removerFoto(chave: string) {
+        if (enviandoRef.current) return;
         const foto = fotos.find((item) => item.chave === chave);
-
-        if (foto?.arquivo) {
-            URL.revokeObjectURL(foto.url);
-            previewUrlsRef.current.delete(foto.url);
-        }
+        if (foto) revogarPreview(foto.url);
 
         setFotos((atuais) => atuais.filter((item) => item.chave !== chave));
     }
 
     async function handleSubmit(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
+        if (modalAberto || enviandoRef.current) return;
 
         setErro("");
 
@@ -243,9 +182,8 @@ export default function EditarVeiculoPage() {
     }
 
     async function confirmarEdicao() {
-        if (!dadosRevisao) {
-            return;
-        }
+        if (!dadosRevisao || enviandoRef.current) return;
+        enviandoRef.current = true;
 
         setErro("");
         setSalvando(true);
@@ -255,7 +193,14 @@ export default function EditarVeiculoPage() {
                 (foto): foto is FotoEdicao & { arquivo: File } => foto.arquivo !== undefined
             );
 
-            const urlsNovas = await uploadImagensNoBackend(novasFotos.map((foto) => foto.arquivo));
+            const { operacao, fotos: fotosParaEnviar } = await operacoes.abrir(
+                novasFotos.map((foto) => foto.arquivo)
+            );
+            if (operacao.resposta) {
+                concluirEdicao(operacao.resposta.aviso);
+                return;
+            }
+            const urlsNovas = await uploadImagensNoBackend(fotosParaEnviar, operacao);
 
             let indiceNovaFoto = 0;
 
@@ -273,6 +218,7 @@ export default function EditarVeiculoPage() {
                 method: "PATCH",
                 headers: {
                     "Content-Type": "application/json",
+                    "x-operacao-id": operacao.id,
                 },
                 body: JSON.stringify({
                     ...dadosRevisao,
@@ -315,9 +261,8 @@ export default function EditarVeiculoPage() {
                 );
             }
 
-            setModalAberto(false);
-
-            router.push("/admin/disponiveis");
+            const resultado = await resposta.json().catch(() => null);
+            concluirEdicao(resultado?.aviso);
         } catch (error) {
             logError("vehicle_update_failed", error, {
                 component: "admin",
@@ -329,8 +274,20 @@ export default function EditarVeiculoPage() {
 
             setErro(mensagem);
         } finally {
+            enviandoRef.current = false;
             setSalvando(false);
         }
+    }
+
+    function concluirEdicao(aviso: unknown) {
+        if (typeof aviso === "string") {
+            try {
+                sessionStorage.setItem("moveo:limpeza-edicao", "pendente");
+            } catch { /* A edição já foi confirmada. */ }
+        }
+        operacoes.encerrar();
+        setModalAberto(false);
+        router.push("/admin/disponiveis");
     }
 
     if (carregando) {
@@ -509,7 +466,7 @@ export default function EditarVeiculoPage() {
                                 Adicionar novas fotografias
                                 <input
                                     type="file"
-                                    accept="image/jpeg,image/png,image/webp"
+                                    accept={FORMATOS_IMAGEM_ACEITOS}
                                     multiple
                                     disabled={salvando}
                                     onChange={(event) => {
@@ -522,8 +479,8 @@ export default function EditarVeiculoPage() {
                             </label>
 
                             <p className="mt-2 text-xs text-gray-500">
-                                Formatos JPEG, PNG e WebP. Máximo de 5MB por imagem e 20 fotografias
-                                por veículo.
+                                Formatos JPEG, PNG e WebP. Máximo de {LIMITE_IMAGEM_MB} MB por imagem e{" "}
+                                {LIMITE_IMAGENS} fotografias por veículo.
                             </p>
 
                             {avisoFotos && (

@@ -8,22 +8,34 @@ export async function criarVeiculoComAuditoria(
     dados: Prisma.VeiculoCreateInput,
     adminId: string
 ) {
-    return prisma.$transaction(async (tx) => {
-        const veiculo = await tx.veiculo.create({
-            data: dados,
-            include: { imagens: true },
-        });
+    return prisma.$transaction((tx) => criarVeiculoNaTransacao(tx, registrar, dados, adminId));
+}
 
-        await registrar(
-            {
-                acao: AcaoAuditoria.VEICULO_CRIADO,
-                resultado: ResultadoAuditoria.SUCESSO,
-                adminId,
-                veiculoId: veiculo.id,
+export async function criarVeiculoNaTransacao(
+    tx: Prisma.TransactionClient,
+    registrar: typeof registrarAuditoria,
+    dados: Prisma.VeiculoCreateInput,
+    adminId: string
+) {
+    const veiculo = await tx.veiculo.create({
+        data: dados,
+        include: {
+            imagens: {
+                orderBy: [{ ordem: "asc" }, { id: "asc" }],
+                select: { id: true, url: true, ordem: true, veiculoId: true },
             },
-            tx
-        );
-
-        return veiculo;
+        },
     });
+
+    await registrar(
+        {
+            acao: AcaoAuditoria.VEICULO_CRIADO,
+            resultado: ResultadoAuditoria.SUCESSO,
+            adminId,
+            veiculoId: veiculo.id,
+        },
+        tx
+    );
+
+    return veiculo;
 }

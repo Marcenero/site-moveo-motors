@@ -4,117 +4,150 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
 
+import { classificarImagem, confirmarRemocoes } from "../src/services/caminhosImagens.ts";
+import { ErroOperacaoVeiculo, registrarImagensDesvinculadas } from "../src/services/operacoesVeiculo.ts";
+import { removerObjetoConfirmado } from "../src/services/reconciliarImagens.ts";
+
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
 const source = readFileSync(new URL("../src/routes/rotas.ts", import.meta.url), "utf8");
-const helpers = source.slice(source.indexOf("function extrairCaminhoStorageDaUrl"), source.indexOf("async function removerImagensOrfas")) +
-    source.slice(source.indexOf("function urlImagemNovaPermitida"), source.indexOf("async function tentarLimparUploadsOrfaos"));
 const route = source.slice(source.indexOf('router.patch("/:id/vendido"'), source.indexOf("export default router"));
-const code = ts.transpile(helpers + route, { target: ts.ScriptTarget.ES2022 });
-const base = "https://storage.example.invalid/storage/v1/object/public/Imagens/veiculos/";
-const url = `${base}11111111-1111-4111-8111-111111111111.webp`;
+const code = ts.transpile(route, { target: ts.ScriptTarget.ES2022 });
+const storageBase = "https://storage.example.invalid";
+const caminho = "veiculos/v2/11111111-1111-4111-8111-111111111111.webp";
+const outro = "veiculos/v2/22222222-2222-4222-8222-222222222222.webp";
+const url = `${storageBase}/storage/v1/object/public/Imagens/${caminho}`;
+const objetoImagemId = "11111111-1111-4111-8111-111111111111";
 
-async function executar({ imagens = [url], referencias = [], erroBanco = false, erroStorage = "", inexistente = false, erroConsulta = false, retorno } = {}) {
-    let handler, removidos = [], banco = false;
+async function executar({ imagens = [{ url, objetoImagemId }], referenciado = false, erroBanco = false, inexistente = false } = {}) {
+    let handler;
+    let banco = false;
+    const candidatos = [];
     const auditorias = [];
-    const supabase = { storage: { from: () => ({
-        getPublicUrl: () => ({ data: { publicUrl: base } }),
-        remove: async (paths) => {
-            removidos = Array.from(paths);
-            if (erroStorage === "lancado") throw new Error("token-sintetico");
-            return { error: erroStorage === "retornado" ? new Error("token-sintetico") : null,
-                data: retorno ?? (erroStorage === "incompleto" ? [] : paths.map((name) => ({ name, bucket_id: "Imagens" }))) };
-        },
-    }) } };
-    const prisma = {
-        veiculo: { findUnique: async () => inexistente ? null : { id: 7, imagens: imagens.map((item) => ({ url: item })) } },
-        imagemVeiculo: { findMany: async () => { if (erroConsulta) throw new Error("consulta"); return referencias.map((item) => ({ url: item })); } },
-        $transaction: async (fn) => { if (erroBanco) throw new Error("banco"); await fn({ veiculo: { delete: async () => {} } }); banco = true; },
-    };
+    const prisma = { $transaction: async (fn) => {
+        if (erroBanco) throw new Error("banco");
+        const valor = await fn({
+            $queryRaw: async () => [],
+            veiculo: {
+                findUnique: async () => inexistente ? null : { imagens },
+                delete: async () => {},
+            },
+            objetoImagem: {
+                updateMany: async ({ where, data }) => {
+                    assert.deepEqual(where.imagens, { none: {} });
+                    if (referenciado) return { count: 0 };
+                    candidatos.push({ id: where.id, estado: data.estado });
+                    return { count: 1 };
+                },
+            },
+        });
+        banco = true;
+        return valor;
+    } };
     vm.runInNewContext(code, {
-        URL, router: { patch: (_path, _auth, cb) => { handler = cb; } }, exigirAdmin() {}, prisma, supabase,
-        incrementarVendaDoDia: async () => {}, registrarAuditoria: async ({ resultado }) => { auditorias.push(resultado); },
-        AcaoAuditoria: { VEICULO_VENDIDO: "VENDA" }, ResultadoAuditoria: { SUCESSO: "SUCESSO", FALHA: "FALHA" },
+        router: { patch: (_path, _auth, cb) => { handler = cb; } }, exigirAdmin() {},
+        prisma, storageBase, registrarImagensDesvinculadas, ErroOperacaoVeiculo,
+        bloquearVeiculo: async () => {},
+        responderErroOperacao: (res, erro) => res.status(erro.status).json({ erro: erro.message }),
+        incrementarVendaDoDia: async () => {},
+        registrarAuditoria: async ({ resultado }) => { auditorias.push(resultado); },
+        AcaoAuditoria: { VEICULO_VENDIDO: "VENDA" },
+        ResultadoAuditoria: { SUCESSO: "SUCESSO", FALHA: "FALHA" },
         capturarErro() {}, logError() {}, logInfo() {},
     });
     const res = { locals: { usuario: { id: "sintetico" } }, statusCode: 200,
-        status(value) { this.statusCode = value; return this; }, json(body) { this.body = body; return this; } };
+        status(value) { this.statusCode = value; return this; },
+        json(body) { this.body = body; return this; },
+    };
     await handler({ params: { id: "7" } }, res);
-    return { res, removidos, auditorias, banco };
+    return { res, candidatos, auditorias, banco };
 }
 
-test("venda e limpeza são concluídas quando bucket e caminhos coincidem exatamente", async () => {
+test("venda registra a limpeza na transação e a confirmação do Storage exige bucket e caminho exatos", async () => {
     const r = await executar();
-    assert.equal(r.res.statusCode, 200); assert.equal(r.res.body.limpezaImagens, "concluida");
-    assert.equal(r.removidos.length, 1); assert.deepEqual(r.auditorias, ["SUCESSO"]);
-});
-
-test("confirma caminhos exatos quando bucket_id não é retornado", async () => {
-    const r = await executar({ retorno: [{ name: "veiculos/11111111-1111-4111-8111-111111111111.webp" }] });
+    assert.equal(r.banco, true);
     assert.equal(r.res.statusCode, 200);
-    assert.equal(r.res.body.limpezaImagens, "concluida");
-    assert.equal(r.res.body.aviso, undefined);
+    assert.equal(r.res.body.limpezaImagens, "pendente");
+    assert.deepEqual(r.candidatos, [{ id: objetoImagemId, estado: "DESCARTADO" }]);
+    assert.deepEqual(r.auditorias, ["SUCESSO"]);
+    assert.equal(confirmarRemocoes([{ name: caminho, bucket_id: "Imagens" }], [caminho]), true);
 });
 
-test("retornos vazios, parciais, divergentes e nomes relativos permanecem inconclusivos", async () => {
-    const outro = `${base}22222222-2222-4222-8222-222222222222.webp`;
-    for (const retorno of [[], [{ name: "11111111-1111-4111-8111-111111111111.webp", bucket_id: "Imagens" }],
-        [{ name: "veiculos/outro.webp", bucket_id: "Imagens" }, { name: "veiculos/divergente.webp", bucket_id: "Imagens" }],
-        [{ name: "veiculos/11111111-1111-4111-8111-111111111111.webp", bucket_id: null }, { name: "veiculos/22222222-2222-4222-8222-222222222222.webp" }],
-        [{ name: "veiculos/11111111-1111-4111-8111-111111111111.webp", bucket_id: "Outro" }, { name: "veiculos/22222222-2222-4222-8222-222222222222.webp", bucket_id: "Imagens" }],
-        [{ name: "veiculos/11111111-1111-4111-8111-111111111111.webp", bucket_id: "Imagens" }, { name: "veiculos/11111111-1111-4111-8111-111111111111.webp", bucket_id: "Imagens" }]]) {
-        const r = await executar({ imagens: [url, outro], retorno });
-        assert.equal(r.res.statusCode, 200); assert.equal(r.res.body.limpezaImagens, "pendente");
-        assert.equal(r.removidos.length, 2); assert.deepEqual(r.auditorias, ["SUCESSO"]);
-    }
+test("confirma caminhos exatos quando bucket_id não é retornado", () => {
+    assert.equal(confirmarRemocoes([{ name: caminho }], [caminho]), true);
 });
 
-test("deduplica caminhos de URLs diferentes e de referências repetidas", async () => {
+test("retornos vazios, parciais, divergentes e nomes relativos permanecem inconclusivos", () => {
+    for (const retorno of [
+        [], [{ name: caminho.slice(12) }], [{ name: caminho }],
+        [{ name: caminho, bucket_id: null }, { name: outro }],
+        [{ name: caminho, bucket_id: "Outro" }, { name: outro }],
+        [{ name: caminho }, { name: caminho }],
+    ]) assert.equal(confirmarRemocoes(retorno, [caminho, outro]), false);
+    assert.equal(confirmarRemocoes([{ name: caminho.slice(12) }], [caminho]), false);
+});
+
+test("deduplica caminhos de URLs alternativas pelo ID persistente e preserva referências restantes", async () => {
     const alias = url.replace("storage.example.invalid", "STORAGE.EXAMPLE.INVALID:443");
-    const r = await executar({ imagens: [url, url, alias] });
-    assert.equal(r.removidos.length, 1);
-    assert.equal(r.res.body.limpezaImagens, "concluida");
-    const usado = await executar({ imagens: [url, alias], referencias: [alias] });
-    assert.equal(usado.removidos.length, 0); assert.equal(usado.res.body.limpezaImagens, "nao_necessaria");
+    assert.deepEqual(classificarImagem(alias, storageBase), { tipo: "gerenciada", caminho });
+    const imagens = [url, alias, url].map((valor) => ({ url: valor, objetoImagemId }));
+    assert.equal((await executar({ imagens })).candidatos.length, 1);
+    assert.equal((await executar({ imagens, referenciado: true })).candidatos.length, 0);
 });
 
 for (const erroStorage of ["retornado", "lancado", "incompleto"]) {
-    test(`falha de Storage ${erroStorage} mantém venda e não expõe detalhes`, async () => {
-        const r = await executar({ erroStorage });
-        assert.equal(r.banco, true); assert.equal(r.res.statusCode, 200);
-        assert.equal(r.res.body.limpezaImagens, "pendente"); assert.ok(r.res.body.aviso);
-        assert.deepEqual(r.auditorias, ["SUCESSO"]);
-        assert.doesNotMatch(JSON.stringify(r.res.body), /token-sintetico|storage\.example|veiculos\//);
+    test(`falha de Storage ${erroStorage} deixa remoção inconclusiva e preserva a venda`, async () => {
+        const armazenamento = {
+            async remove() {
+                if (erroStorage === "lancado") throw new Error("token-sintetico");
+                return { error: erroStorage === "retornado" ? new Error("token-sintetico") : null, data: [] };
+            },
+            exists: async () => ({ data: true, error: null }),
+        };
+        const venda = await executar();
+        assert.equal(await removerObjetoConfirmado(armazenamento, caminho), false);
+        assert.equal(venda.banco, true);
+        assert.deepEqual(venda.auditorias, ["SUCESSO"]);
+        assert.doesNotMatch(JSON.stringify(venda.res.body), /token-sintetico|storage\.example|veiculos\//);
     });
 }
 
 test("falha transacional ou veículo inexistente não iniciam limpeza", async () => {
     const falha = await executar({ erroBanco: true });
-    assert.equal(falha.res.statusCode, 500); assert.equal(falha.banco, false); assert.equal(falha.removidos.length, 0);
+    assert.equal(falha.res.statusCode, 500);
+    assert.equal(falha.banco, false);
+    assert.equal(falha.candidatos.length, 0);
     assert.deepEqual(falha.auditorias, ["FALHA"]);
     const ausente = await executar({ inexistente: true });
-    assert.equal(ausente.res.statusCode, 404); assert.equal(ausente.removidos.length, 0);
+    assert.equal(ausente.res.statusCode, 404);
+    assert.equal(ausente.candidatos.length, 0);
 });
 
 test("URLs incertas, externas e ausência de imagens são tratadas separadamente", async () => {
-    for (const imagem of ["inválida", `${base}arquivo-desconhecido.webp`, `${url}?token=sintetico`]) {
-        const r = await executar({ imagens: [imagem] });
-        assert.equal(r.res.body.limpezaImagens, "pendente"); assert.equal(r.removidos.length, 0);
+    for (const imagem of ["inválida", `${url}?token=sintetico`, url.replace("/v2/", "/")]) {
+        const r = await executar({ imagens: [{ url: imagem, objetoImagemId: null }] });
+        assert.equal(r.res.body.limpezaImagens, "pendente");
+        assert.equal(r.candidatos.length, 0);
     }
-    for (const imagens of [[], ["https://externo.example.invalid/foto.webp"]]) {
+    for (const imagens of [[], [{ url: "https://externo.example.invalid/foto.webp", objetoImagemId: null }]]) {
         const r = await executar({ imagens });
-        assert.equal(r.res.body.limpezaImagens, "nao_necessaria"); assert.equal(r.removidos.length, 0);
+        assert.equal(r.res.body.limpezaImagens, "nao_necessaria");
     }
 });
 
-test("preserva referências restantes e erros na verificação não provocam exclusão", async () => {
-    const usado = await executar({ referencias: [url] });
-    assert.equal(usado.removidos.length, 0); assert.equal(usado.res.body.limpezaImagens, "nao_necessaria");
-    for (const options of [{ erroConsulta: true }, { referencias: [`${base}incerta.webp`] }]) {
-        const r = await executar(options);
-        assert.equal(r.res.body.limpezaImagens, "pendente"); assert.equal(r.removidos.length, 0);
-        assert.deepEqual(r.auditorias, ["SUCESSO"]);
+test("preserva referências restantes e erros na verificação não confirmam exclusão", async () => {
+    const r = await executar({ referenciado: true });
+    assert.equal(r.candidatos.length, 0);
+    assert.equal(r.res.body.limpezaImagens, "nao_necessaria");
+    const remove = async () => ({ data: [], error: null });
+    for (const status of [400, 403, 500]) {
+        assert.equal(await removerObjetoConfirmado({
+            remove, exists: async () => ({ data: false, error: { status } }),
+        }, caminho), false);
     }
+    assert.equal(await removerObjetoConfirmado({
+        remove, exists: async () => ({ data: false, error: { status: 404 } }),
+    }, caminho), true);
 });
 
 test("interface remove veículo e mantém aviso visível após limpeza pendente", async () => {

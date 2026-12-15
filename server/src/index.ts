@@ -13,6 +13,10 @@ import { rateLimit } from "express-rate-limit";
 import servicosRoutes from "./routes/rotas.js";
 import auditRoutes from "./routes/audit.js";
 import healthRoutes from "./routes/health.js";
+import {
+    ERRO_FORMATO_IMAGEM,
+    LIMITE_IMAGEM_MB,
+} from "./schemas/limitesImagens.js";
 
 const app = express();
 
@@ -123,16 +127,16 @@ app.use((erro: unknown, req: Request, res: Response, _next: NextFunction) => {
     //Erros do Multer
     if (erro instanceof multer.MulterError) {
         if (erro.code === "LIMIT_FILE_SIZE") {
-            return res.status(403).json({
+            return res.status(413).json({
                 ok: false,
-                erro: "Uma das imagens excede o limite de 8MB.",
+                erro: `Uma das imagens excede o limite de ${LIMITE_IMAGEM_MB} MB.`,
             });
         }
 
         if (erro.code === "LIMIT_FILE_COUNT") {
             return res.status(400).json({
                 ok: false,
-                erro: "O limite é de 20 imagens por envio.",
+                erro: "Envie uma fotografia por requisição.",
             });
         }
 
@@ -164,13 +168,10 @@ app.use((erro: unknown, req: Request, res: Response, _next: NextFunction) => {
     }
 
     //Tipo de arquivo rejeitado
-    if (
-        erro instanceof Error &&
-        erro.message === "Formato de imagem não permitido. Utilize JPG, PNG ou WebP."
-    ) {
+    if (erro instanceof Error && erro.message === ERRO_FORMATO_IMAGEM) {
         return res.status(400).json({
             ok: false,
-            erro: "Formato de imagem não permitido. Utilize JPG, PNG ou WebP.",
+            erro: ERRO_FORMATO_IMAGEM,
         });
     }
 

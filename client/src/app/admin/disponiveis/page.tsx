@@ -61,6 +61,12 @@ export default function DisponiveisPage() {
             })
             .finally(() => {
                 if (ativo) {
+                    try {
+                        if (sessionStorage.getItem("moveo:limpeza-edicao") === "pendente") {
+                            sessionStorage.removeItem("moveo:limpeza-edicao");
+                            setAvisoVenda("Alterações salvas. A limpeza das fotografias removidas está pendente.");
+                        }
+                    } catch { /* O armazenamento da aba pode estar indisponível. */ }
                     setCarregando(false);
                 }
             });

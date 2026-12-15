@@ -5,11 +5,14 @@
     "description": "",
     "main": "dist/index.js",
     "scripts": {
-        "test": "echo \"Error: no test specified\" && exit 1",
+        "test": "node --experimental-loader ./tests/ts-loader.mjs --test \"tests/*.test.mjs\"",
         "dev": "tsx --import ./src/instrument.ts src/index.ts",
+        "typecheck": "tsc --noEmit",
+        "build:local": "prisma generate --config prisma.generate.config.ts && tsc",
         "prebuild": "prisma generate",
         "build": "tsc && npm run sentry:sourcemaps",
         "start": "node --import ./dist/instrument.js dist/index.js",
+        "imagens:reconciliar": "tsx src/reconciliar-imagens.ts",
         "sentry:sourcemaps": "sentry-cli sourcemaps inject --org unnamed-f6 --project moveo-motors-monitoring ./dist && sentry-cli sourcemaps upload --org unnamed-f6 --project moveo-motors-monitoring ./dist"
     },
     "keywords": [],
