@@ -12,9 +12,9 @@ export type FotoEdicao = {
     arquivo?: File;
 }
 
-type Props = {
-    fotos: FotoEdicao[];
-    setFotos: Dispatch<SetStateAction<FotoEdicao[]>>;
+type Props<Foto extends FotoEdicao> = {
+    fotos: Foto[];
+    setFotos: Dispatch<SetStateAction<Foto[]>>;
     remover: (chave: string) => void;
     desabilitado?: boolean;
 }
@@ -70,7 +70,7 @@ function FotoOrdenavel({
                         `Foto ${index+1} cadastrada`}
                 </p>
 
-                <div className="flex items-center justify-between gap-1">
+                <div className="flex flex-wrap items-center justify-between gap-1">
                     <button
                         ref={handleRef}
                         type="button"
@@ -108,7 +108,7 @@ function FotoOrdenavel({
                     type="button"
                     disabled={desabilitado}
                     onClick={() => remover(foto.chave)}
-                    className="w-full rounded-lg border border-red-200  px-2 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50"
+                    className="w-full rounded-lg border border-red-200 px-1 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50"
                 >
                     Remover
                 </button>
@@ -117,12 +117,12 @@ function FotoOrdenavel({
     );
 }
 
-export function GaleriaOrdenavel({
+export function GaleriaOrdenavel<Foto extends FotoEdicao>({
     fotos,
     setFotos,
     remover,
     desabilitado = false,
-}: Props) {
+}: Props<Foto>) {
     function mover(origem: number, destino: number) {
         setFotos((atuais) => {
             if (

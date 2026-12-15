@@ -1,140 +1,68 @@
 # Segurança do banco de dados, autenticação e Storage
 
-## 1. Arquitetura atual
+## Arquitetura
 
-Após a migração da issue #113, os serviços da Moveo Motors são:
+O PostgreSQL da aplicação e a autenticação administrativa utilizam Supabase, conforme confirmação da administração. O código utiliza Prisma no Express, Supabase Auth no Next.js e Supabase Storage para imagens. A configuração efetiva em produção não foi inspecionada nesta revisão.
 
-| Responsabilidade | Serviço | Utilização |
+| Responsabilidade | Serviço ou componente | Utilização |
 | --- | --- | --- |
-| Banco de dados da aplicação | Neon PostgreSQL | Veículos, referências e ordem de imagens, vendas e auditoria |
-| Acesso ao banco | Prisma ORM no Express | Consultas e alterações das tabelas de negócio |
-| Autenticação administrativa | Neon Auth | Login por código enviado por email (OTP) e sessão |
-| Armazenamento de arquivos | Supabase Storage | Upload, exibição pública e exclusão das imagens |
-| Frontend | Next.js | Catálogo, páginas administrativas e API intermediária |
-| Backend | Express | Operações de negócio e integração com o Storage |
+| Dados da aplicação | Supabase PostgreSQL e Prisma no Express | Veículos, referências de imagens, contagens de vendas e auditoria |
+| Autenticação administrativa | Supabase Auth e SSR no Next.js | Magic link por email e sessão administrativa |
+| Imagens | Supabase Storage no Express | Upload, exibição por URL pública e tentativa de exclusão |
+| Frontend e backend | Next.js e Express | Catálogo e operações administrativas protegidas |
 
-A aplicação **não usa mais Supabase Auth nem o PostgreSQL do Supabase para armazenar dados de negócio**. O pacote `@supabase/supabase-js` continua no **backend**, exclusivamente para operar o Supabase Storage.
+## PostgreSQL e Prisma
 
-O Supabase Storage possui seus próprios metadados internos no Supabase. Isso é parte do funcionamento do serviço de arquivos e não equivale a utilizar o banco antigo para as tabelas da aplicação.
-
-## 2. Neon PostgreSQL e Prisma
-
-### Conexões
-
-- `server/src/services/prisma.ts` cria o Prisma Client usando `@prisma/adapter-pg` e `DATABASE_URL`.
+- `server/src/services/prisma.ts` usa `@prisma/adapter-pg` e `DATABASE_URL`.
 - `server/prisma.config.ts` usa `DIRECT_URL` para comandos e migrations do Prisma.
 - `server/prisma/schema.prisma` define `Veiculo`, `ImagemVeiculo`, `VendaDia` e `LogAuditoria`.
-- O frontend consulta os veículos pela API do Express e não recebe credenciais de acesso ao PostgreSQL.
+- O frontend consulta veículos pela API Express e não necessita das credenciais do PostgreSQL.
 
-| Variável | Onde configurar | Finalidade |
-| --- | --- | --- |
-| `DATABASE_URL` | Backend Express | Conexão de execução com o Neon PostgreSQL |
-| `DIRECT_URL` | Ambiente do Prisma CLI | Conexão direta para migrations |
-| `NEON_AUTH_BASE_URL` | Next.js | Endpoint do Neon Auth |
-| `NEON_AUTH_COOKIE_SECRET` | Next.js | Proteção dos cookies de sessão |
+`DATABASE_URL` e `DIRECT_URL` devem permanecer em ambientes de servidor ou ferramentas autorizadas, sem exposição em variáveis públicas. Quando possível, separe credenciais de execução e migração e aplique o menor privilégio.
 
-A `DIRECT_URL` não precisa ser disponibilizada ao frontend.
+**Pendente de verificação pela administração:** permissões e roles efetivas, RLS, criptografia e validação de certificado da conexão, backups, restauração e região do projeto Supabase. Não presumir configurações a partir do código ou do provedor.
 
-### Privilégios e roles
-
-As roles `postgres`, `moveo_app`, `anon` e `authenticated` descritas na documentação anterior pertenciam à configuração antiga. **Não presumir que essas roles, nem seus privilégios, foram recriados no Neon.** Consultar as permissões reais no projeto Neon antes de documentá-las como verificadas.
-
-Boas práticas: separar credenciais de execução e migração quando possível, aplicar o princípio do menor privilégio, não expor URLs de conexão em variáveis `NEXT_PUBLIC_*` e manter procedimentos de backup e restauração.
-
-Verificações sem alteração de dados:
+Para validar o schema localmente, com configuração apropriada e sem acessar dados reais:
 
 ```powershell
 cd server
 npx prisma validate
-npx prisma migrate status
 ```
 
-Revisar migrations pendentes, ambiente-alvo e backup antes de executar `npx prisma migrate deploy`. **Nunca usar `prisma migrate reset` em um banco com dados que precisam ser preservados.**
+Comandos de status ou aplicação de migrations podem acessar o banco configurado; confirme o ambiente e obtenha autorização antes de executá-los. Revise migrations e backups antes de aplicar alterações. Não use `prisma migrate reset` em banco com dados que precisam ser preservados.
 
-## 3. Neon Auth e autorização administrativa
+## Autenticação administrativa
 
-O fluxo administrativo funciona assim:
+1. O usuário informa email; `signInWithOtp` solicita um magic link ao Supabase Auth sem criar usuário automaticamente.
+2. O callback troca o código recebido por uma sessão.
+3. Next.js verifica o usuário no Supabase e compara seu email com `ADMIN_EMAILS`.
+4. Páginas administrativas verificam autorização; a API intermediária gera um JWT interno de curta duração.
+5. O middleware `exigirAdmin` do Express valida o JWT e verifica novamente o email autorizado.
 
-1. O usuário solicita um código OTP por email.
-2. O Neon Auth valida o código e estabelece a sessão.
-3. O servidor Next.js verifica a sessão e o email configurado em `ADMIN_EMAILS`.
-4. Os layouts/páginas administrativas protegidos verificam a autorização antes de renderizar.
-5. A API intermediária Next.js emite um JWT interno de curta duração para operações protegidas.
-6. O middleware `exigirAdmin` do Express verifica o JWT e a permissão do email antes de executar a operação.
+Arquivos principais: `client/src/app/admin/login/page.tsx`, `client/src/app/auth/callback/route.ts`, `client/src/lib/auth/client.ts`, `client/src/lib/auth/server.ts`, `client/src/lib/auth/admin.ts`, `client/src/proxy.ts`, `client/src/app/api/admin/[...path]/route.ts` e `server/src/middlewares/exigirAdmin.ts`.
 
-Arquivos relevantes:
+O JWT interno usa HS256, duração de 60 segundos, emissor e audiência verificados pelo backend. `INTERNAL_AUTH_SECRET` deve decodificar para 32 bytes e estar disponível somente no servidor, com o mesmo valor nos dois componentes do mesmo ambiente. `ADMIN_EMAILS` deve estar configurada no Next.js e no Express. O comprimento da chave não comprova sua entropia ou gestão segura. CORS não substitui autenticação.
 
-- `client/src/lib/auth/client.ts`: cliente Neon Auth.
-- `client/src/lib/auth/server.ts`: configuração de autenticação no servidor.
-- `client/src/lib/auth/admin.ts`: sessão e autorização via `ADMIN_EMAILS`.
-- `client/src/proxy.ts`: middleware de autenticação de páginas.
-- `client/src/app/api/auth/[...path]/route.ts`: integração de rotas do Neon Auth.
-- `client/src/app/api/admin/[...path]/route.ts`: API administrativa intermediária.
-- `server/src/middlewares/exigirAdmin.ts`: proteção das rotas no Express.
+A duração efetiva da sessão Supabase, os atributos dos cookies, proteção das contas, mecanismos de revogação e configurações de callback e transporte ainda precisam ser confirmados. O JWT interno de 60 segundos não estabelece sozinho uma duração máxima de sessão nem limite de inatividade.
 
-### JWT interno
+## Supabase Storage
 
-O JWT entre Next.js e Express utiliza HS256, expiração de **60 segundos**, emissor `moveo-motors-nextjs` e audiência `moveo-motors-express`. O segredo `INTERNAL_AUTH_SECRET` deve ter **32 bytes após decodificação Base64** e conter o **mesmo valor nos dois servidores de um mesmo ambiente**. Deve permanecer exclusivamente no servidor.
+O backend usa o bucket `Imagens` e o prefixo `veiculos/`, otimiza uploads com `sharp` e gera URLs públicas. As URLs e a ordem são armazenadas no PostgreSQL da aplicação. As rotas administrativas verificam autorização antes de upload e alterações.
 
-`ADMIN_EMAILS` precisa ser configurada tanto no Next.js quanto no Express. CORS não substitui autenticação. As consultas públicas de veículos permanecem abertas; cadastro, edição, marcação de venda, upload, auditoria e histórico administrativo de vendas requerem autorização.
+`SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` são utilizadas no backend. A chave privilegiada não deve ser exposta no cliente, no repositório ou em variável pública. O cliente de Storage do Express não realiza login administrativo e desativa persistência e atualização automática de sessão.
 
-**Limitação conhecida:** o JWT de 60 segundos não implementa uma duração máxima de sessão de 12 horas nem expiração por 30 minutos de inatividade. Esses controles dependem de uma implementação própria e podem ser acompanhados em outra issue.
+Uma URL pública de imagem não demonstra que escrita anônima seja permitida. Há documentação histórica de testes de policies, mas as permissões atuais, acesso privilegiado, região, retenção, caches e backups precisam ser verificados no projeto efetivamente utilizado. Não conceda escrita ou exclusão públicas sem análise. A remoção de imagens após venda é tentativa separada da transação de banco e pode retornar aviso em caso de falha; confirme também o tratamento de cópias e objetos órfãos.
 
-## 4. Supabase Storage
+## Checklist de verificação
 
-### Bucket e arquivos
+Executar somente com autorização e no ambiente apropriado; não marcar como concluído sem evidência:
 
-O bucket público `Imagens` permanece no Supabase e utiliza o prefixo `veiculos/`. As imagens são exibidas por suas URLs públicas; o backend Express faz upload, otimização com `sharp` e remoção. As URLs e a ordem das imagens são persistidas na tabela `ImagemVeiculo`, **no Neon**.
+- [ ] Migrations correspondem ao banco Supabase correto e foram revisadas.
+- [ ] Consulta pública e operações administrativas funcionam no ambiente autorizado.
+- [ ] Magic link, callback, sessão e logout funcionam; usuários fora de `ADMIN_EMAILS` são bloqueados.
+- [ ] Auditoria, gráfico de vendas e fluxo de imagens apresentam comportamento esperado.
+- [ ] Policies e roles do PostgreSQL e Storage, TLS, backups e restauração foram verificados.
+- [ ] Credenciais, segredos e callbacks estão restritos aos ambientes corretos.
+- [ ] Retenção, acesso aos logs e cobertura dos eventos administrativos foram revisados.
 
-Os arquivos centrais são `server/src/services/supabase.ts` e `server/src/routes/rotas.ts`.
-
-| Variável | Onde configurar | Uso |
-| --- | --- | --- |
-| `SUPABASE_URL` | Backend Express | Projeto Supabase do Storage |
-| `SUPABASE_SERVICE_ROLE_KEY` | Backend Express | Operações privilegiadas de Storage |
-
-**Nunca expor `SUPABASE_SERVICE_ROLE_KEY` em código do cliente, repositório ou variável `NEXT_PUBLIC_*`.** O cliente Supabase usado pelo Express desativa persistência e atualização automática de sessões; ele **não realiza login de usuários**.
-
-O domínio público de imagens usado por `next/image` e pela CSP não é uma credencial administrativa.
-
-### Acesso público e policies
-
-O bucket público permite a leitura das imagens, mas **não implica autorização de escrita anônima**. Na configuração anteriormente documentada, testes com a chave pública permitiram leitura e bloquearam upload e atualização anônimos. Uma tentativa de exclusão anônima retornou `data: []`, `error: null`, mas a imagem permaneceu armazenada. Esses resultados são históricos e devem ser revalidados caso as policies mudem.
-
-Para consultar as policies atuais no SQL Editor do **projeto Supabase usado para Storage**:
-
-```sql
-select
-    policyname,
-    permissive,
-    roles,
-    cmd,
-    qual,
-    with_check
-from pg_policies
-where schemaname = 'storage'
-  and tablename = 'objects'
-order by policyname;
-```
-
-Não conceder `INSERT`, `UPDATE` ou `DELETE` a usuários públicos sem necessidade e análise de segurança. Operações administrativas passam pelo backend protegido por `exigirAdmin`.
-
-## 5. Verificações de conclusão da migração
-
-- [ ] Migrations esperadas aplicadas ao banco Neon correto.
-- [ ] Consulta pública de veículos carrega dados do Neon.
-- [ ] Login e logout funcionam pelo Neon Auth.
-- [ ] Usuários fora de `ADMIN_EMAILS` não conseguem executar operações administrativas.
-- [ ] Cadastro, edição e marcação de venda persistem corretamente no Neon.
-- [ ] Auditoria e gráfico de vendas consultam os dados esperados.
-- [ ] Upload, exibição e exclusão de imagens funcionam no Supabase Storage.
-- [ ] Builds de frontend e backend passam sem erros.
-- [ ] Credenciais estão restritas aos ambientes corretos.
-
-Marcar somente as verificações efetivamente executadas e aprovadas.
-
-## 6. Escopo e melhorias futuras
-
-A **issue #113** trata da migração das tabelas e conexões da aplicação de Supabase PostgreSQL para **Neon PostgreSQL**. No mesmo trabalho, a autenticação antiga foi substituída pelo **Neon Auth**. O Supabase permanece apenas como **Storage de imagens**.
-
-A possível mudança futura de infraestrutura para **Staycloud**, inclusive eventual revisão do fluxo de uploads, não faz parte da conclusão da issue #113. Controle de duração e inatividade de sessão e aprimoramentos na auditoria também podem ser acompanhados em issues específicas.
+Não foram acessados dados reais, credenciais ou painéis durante esta atualização. A confirmação do provedor não substitui a verificação operacional de suas configurações.

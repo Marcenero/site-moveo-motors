@@ -8,8 +8,9 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../services/prisma.js";
 
 import { registrarAuditoria } from "../services/audit.js";
+import { criarVeiculoComAuditoria } from "../services/criarVeiculo.js";
 import { capturarErro } from "../services/monitoring.js";
-import { logError } from "../services/logger.js";
+import { logError, logInfo } from "../services/logger.js";
 
 import multer from "multer";
 import sharp, { type Metadata } from "sharp";
@@ -285,8 +286,10 @@ router.post("/", exigirAdmin, async (req, res) => {
     const { imagens, ...dadosVeiculo } = resultado.data;
 
     try {
-        const veiculo = await prisma.veiculo.create({
-            data: {
+        const veiculo = await criarVeiculoComAuditoria(
+            prisma,
+            registrarAuditoria,
+            {
                 ...dadosVeiculo,
 
                 ...(imagens.length > 0
@@ -300,11 +303,8 @@ router.post("/", exigirAdmin, async (req, res) => {
                       }
                     : {}),
             },
-
-            include: {
-                imagens: true,
-            },
-        });
+            res.locals.usuario.id
+        );
         return res.status(201).json({
             ok: true,
             veiculo,
@@ -1106,10 +1106,6 @@ router.patch("/:id/vendido", exigirAdmin, async (req, res) => {
             });
         }
 
-        const caminhosImagens = veiculo.imagens
-            .map((imagem) => extrairCaminhoStorageDaUrl(imagem.url))
-            .filter((caminho): caminho is string => caminho !== null);
-
         await prisma.$transaction(async (tx) => {
             await tx.veiculo.delete({
                 where: {
@@ -1130,33 +1126,84 @@ router.patch("/:id/vendido", exigirAdmin, async (req, res) => {
             );
         });
 
-        let avisoStorage: string | undefined;
+        let limpezaImagens: "concluida" | "nao_necessaria" | "pendente" = "nao_necessaria";
+        try {
+            if (veiculo.imagens.length > 0) {
+                const base = new URL(supabase.storage.from("Imagens").getPublicUrl("veiculos/").data.publicUrl);
+                const classificar = (valor: string) => {
+                    try {
+                        const url = new URL(valor);
+                        if (urlImagemNovaPermitida(valor)) return "gerenciada" as const;
+                        if ((url.protocol === "https:" || url.protocol === "http:") &&
+                            url.origin !== base.origin && !url.pathname.includes("/storage/v1/object/")) {
+                            return "externa" as const;
+                        }
+                    } catch { /* URL inválida exige verificação. */ }
+                    return "incerta" as const;
+                };
 
-        if (caminhosImagens.length > 0) {
-            const { error: erroStorage } = await supabase.storage
-                .from("Imagens")
-                .remove(caminhosImagens);
+                const urls = [...new Set(veiculo.imagens.map((imagem) => imagem.url))];
+                const gerenciadas = urls.filter((url) => classificar(url) === "gerenciada");
+                let pendente = urls.some((url) => classificar(url) === "incerta");
 
-            if (erroStorage) {
-                capturarErro(erroStorage, "storage", "remover_imagens_veiculo_vendido");
-
-                logError("sold_vehicle_image_cleanup_failed", erroStorage, {
-                    component: "storage",
-                    operation: "remover_imagens_veiculo_vendido",
-                });
-
-                avisoStorage =
-                    "O veículo foi removido, mas algumas imagens não puderam ser apagadas do armazenamento.";
+                if (gerenciadas.length > 0) {
+                    // Comparar caminhos canônicos com todas as referências restantes; uma URL
+                    // gerenciada não reconhecida impede a exclusão por segurança.
+                    const referencias = await prisma.imagemVeiculo.findMany({ select: { url: true } });
+                    const referenciaIncerta = referencias.some((imagem) => classificar(imagem.url) === "incerta");
+                    if (referenciaIncerta) {
+                        pendente = true;
+                    } else {
+                        const caminhosEmUso = new Set(referencias
+                            .filter((imagem) => classificar(imagem.url) === "gerenciada")
+                            .map((imagem) => extrairCaminhoStorageDaUrl(imagem.url)));
+                        const caminhos = [...new Set(gerenciadas.map(extrairCaminhoStorageDaUrl)
+                            .filter((caminho): caminho is string => caminho !== null && !caminhosEmUso.has(caminho)))];
+                        if (caminhos.length > 0) {
+                            const { data, error } = await supabase.storage.from("Imagens").remove(caminhos);
+                            if (error) throw error;
+                            const solicitados = new Set(caminhos);
+                            const confirmados = new Set<string>();
+                            const respostaExata = Array.isArray(data) && data.length === solicitados.size &&
+                                data.every((objeto) => {
+                                    if (!objeto || typeof objeto !== "object" ||
+                                        ("bucket_id" in objeto && objeto.bucket_id !== "Imagens") ||
+                                        typeof objeto.name !== "string" || !solicitados.has(objeto.name) ||
+                                        confirmados.has(objeto.name)) return false;
+                                    confirmados.add(objeto.name);
+                                    return true;
+                                });
+                            if (respostaExata && confirmados.size === solicitados.size) limpezaImagens = "concluida";
+                            else pendente = true;
+                        }
+                    }
+                }
+                if (pendente) limpezaImagens = "pendente";
             }
+        } catch (error) {
+            limpezaImagens = "pendente";
+            capturarErro(error, "storage", "remover_imagens_veiculo_vendido");
+            logError("sold_vehicle_image_cleanup_failed", error, {
+                component: "storage",
+                operation: "remover_imagens_veiculo_vendido",
+            });
+        }
+
+        if (limpezaImagens === "pendente") {
+            logInfo("sold_vehicle_image_cleanup_pending", {
+                component: "storage",
+                operation: "remover_imagens_veiculo_vendido",
+            });
         }
 
         return res.json({
             ok: true,
             mensagem: "Veículo vendido e removido com sucesso.",
+            limpezaImagens,
 
-            ...(avisoStorage
+            ...(limpezaImagens === "pendente"
                 ? {
-                      aviso: avisoStorage,
+                      aviso: "A venda foi concluída, mas a limpeza de imagens precisa de verificação.",
                   }
                 : {}),
         });

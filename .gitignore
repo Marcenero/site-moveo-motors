@@ -52,3 +52,7 @@ lerna-debug.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Docs LGPD e worktree
+.lgpd/
+.worktrees/

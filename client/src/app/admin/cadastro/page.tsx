@@ -1,8 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
+import {
+    GaleriaOrdenavel,
+    GaleriaRevisao,
+    type FotoEdicao,
+} from "../../../components/admin/veiculos/GaleriaOrdenavel";
 import { adminFetch } from "../../../lib/adminFetch";
 import { logError } from "../../../lib/logger";
 
@@ -21,14 +25,22 @@ type DadosVeiculoFormulario = {
     outras_infos: string[];
 };
 
-type ImagemSelecionada = {
-    id: string;
-    arquivo: File;
-    previewUrl: string;
-};
+type ImagemSelecionada = FotoEdicao & { arquivo: File };
 
 const TIPOS_PERMITIDOS = new Set(["image/jpeg", "image/png", "image/webp"]);
 const TAMANHO_MAXIMO = 5 * 1024 * 1024;
+const LIMITE_IMAGENS = 20;
+
+function urlImagemValida(valor: unknown): valor is string {
+    if (typeof valor !== "string" || valor.length > 2048) return false;
+
+    try {
+        const { protocol } = new URL(valor);
+        return protocol === "https:" || protocol === "http:";
+    } catch {
+        return false;
+    }
+}
 
 async function uploadImagensNoBackend(arquivos: File[]): Promise<string[]> {
     const formData = new FormData();
@@ -58,11 +70,15 @@ async function uploadImagensNoBackend(arquivos: File[]): Promise<string[]> {
         dados === null ||
         !("urls" in dados) ||
         !Array.isArray(dados.urls) ||
-        !dados.urls.every((url: unknown) => typeof url === "string")
+        !dados.urls.every(urlImagemValida)
     ) {
         throw new Error("O servidor retornou uma lista de imagens inválida.");
     }
-    return dados.urls as string[];
+    if (dados.urls.length !== arquivos.length) {
+        throw new Error("O servidor retornou uma quantidade de imagens diferente da enviada.");
+    }
+
+    return dados.urls;
 }
 
 function CampoObrigatorio({ children }: { children: ReactNode }) {
@@ -97,67 +113,14 @@ function formatarKm(valor: string) {
     return `${new Intl.NumberFormat("pt-BR").format(numero)} km`;
 }
 
-function formatarTamanhoArquivo(bytes: number) {
-    return bytes < 1024 * 1024
-        ? `${(bytes / 1024).toFixed(0)} KB`
-        : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function MiniaturaImagem({
-    imagem,
-    index,
-    remover,
-}: {
-    imagem: ImagemSelecionada;
-    index: number;
-    remover?: (id: string) => void;
-}) {
-    return (
-        <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
-            <div className="relative aspect-[4/3] w-full bg-gray-100">
-                <Image
-                    src={imagem.previewUrl}
-                    alt={`Prévia ${index + 1} do veículo`}
-                    fill
-                    unoptimized
-                    sizes="(max-width: 640px) 50vw, 220px"
-                    className="object-cover"
-                />
-
-                {index === 0 && (
-                    <span className="absolute left-2 top-2 z-10 rounded-full bg-[#d9a300] px-3 py-1 text-xs font-semibold text-black shadow-sm">
-                        Imagem principal
-                    </span>
-                )}
-            </div>
-            <div className="space-y-2 p-3">
-                <p className="truncate text-xs text-gray-700" title={imagem.arquivo.name}>
-                    {imagem.arquivo.name}
-                </p>
-                <p className="text-xs text-gray-400">
-                    {formatarTamanhoArquivo(imagem.arquivo.size)}
-                </p>
-                {remover && (
-                    <button
-                        type="button"
-                        onClick={() => remover(imagem.id)}
-                        className="w-full rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50"
-                    >
-                        Remover imagem
-                    </button>
-                )}
-            </div>
-        </div>
-    );
-}
-
 export default function CadastrarVeiculoPage() {
     const router = useRouter();
     const [carregando, setCarregando] = useState(false);
+    const enviandoRef = useRef(false);
     const [erro, setErro] = useState("");
     const [avisoImagens, setAvisoImagens] = useState("");
     const [imagensSelecionadas, setImagensSelecionadas] = useState<ImagemSelecionada[]>([]);
-    const previewUrlsRef = useRef<string[]>([]);
+    const previewUrlsRef = useRef(new Set<string>());
     const [outrasInfos, setOutrasInfos] = useState<string[]>([]);
     const [novaInfo, setNovaInfo] = useState("");
     const [modalAberto, setModalAberto] = useState(false);
@@ -167,39 +130,54 @@ export default function CadastrarVeiculoPage() {
         const urls = previewUrlsRef.current;
         return () => {
             urls.forEach((url) => URL.revokeObjectURL(url));
+            urls.clear();
         };
     }, []);
 
     function adicionarImagens(arquivos: File[]) {
+        if (enviandoRef.current) return;
+
         const validos = arquivos.filter(
             (arquivo) =>
                 TIPOS_PERMITIDOS.has(arquivo.type) &&
                 arquivo.size > 0 &&
                 arquivo.size <= TAMANHO_MAXIMO
         );
-        setAvisoImagens(
-            validos.length !== arquivos.length
-                ? "Algumas imagens foram ignoradas. Utilize JPEG, PNG ou WebP, com até 5 MB por arquivo."
-                : ""
-        );
-        const novasImagens = validos.map((arquivo) => {
-            const previewUrl = URL.createObjectURL(arquivo);
-            previewUrlsRef.current.push(previewUrl);
-            return { id: crypto.randomUUID(), arquivo, previewUrl };
+        const vagas = LIMITE_IMAGENS - previewUrlsRef.current.size;
+        const avisos = [];
+        if (validos.length !== arquivos.length) {
+            avisos.push(
+                "Algumas imagens foram ignoradas. Utilize JPEG, PNG ou WebP, com até 5 MB por arquivo."
+            );
+        }
+        if (validos.length > vagas) {
+            avisos.push("As imagens excedentes foram ignoradas. O limite é de 20 fotografias.");
+        }
+        setAvisoImagens(avisos.join(" "));
+
+        const novasImagens = validos.slice(0, vagas).map((arquivo) => {
+            const url = URL.createObjectURL(arquivo);
+            previewUrlsRef.current.add(url);
+            return { chave: crypto.randomUUID(), arquivo, url };
         });
         setImagensSelecionadas((atuais) => [...atuais, ...novasImagens]);
     }
 
-    function removerImagem(id: string) {
-        const imagem = imagensSelecionadas.find((item) => item.id === id);
+    function removerImagem(chave: string) {
+        if (enviandoRef.current) return;
+
+        const imagem = imagensSelecionadas.find((item) => item.chave === chave);
         if (!imagem) return;
-        setImagensSelecionadas((atuais) => atuais.filter((item) => item.id !== id));
-        URL.revokeObjectURL(imagem.previewUrl);
-        previewUrlsRef.current = previewUrlsRef.current.filter((url) => url !== imagem.previewUrl);
+        setImagensSelecionadas((atuais) => atuais.filter((item) => item.chave !== chave));
+        URL.revokeObjectURL(imagem.url);
+        previewUrlsRef.current.delete(imagem.url);
+        setAvisoImagens("");
     }
 
     function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
+        if (modalAberto || enviandoRef.current) return;
+
         setErro("");
         const formData = new FormData(event.currentTarget);
         const dados: DadosVeiculoFormulario = {
@@ -228,7 +206,8 @@ export default function CadastrarVeiculoPage() {
     }
 
     async function confirmarCadastro() {
-        if (!dadosRevisao || carregando) return;
+        if (!dadosRevisao || enviandoRef.current) return;
+        enviandoRef.current = true;
         setErro("");
         setCarregando(true);
         try {
@@ -269,13 +248,14 @@ export default function CadastrarVeiculoPage() {
                     : "Erro ao cadastrar veículo. Verifique os dados e tente novamente."
             );
         } finally {
+            enviandoRef.current = false;
             setCarregando(false);
         }
     }
 
     return (
         <main className="min-h-screen bg-[#f7f7f7] p-6">
-            <section className="mx-auto max-w-3xl rounded-2xl bg-white p-6 shadow-sm">
+            <section inert={modalAberto} className="mx-auto max-w-3xl rounded-2xl bg-white p-6 shadow-sm">
                 <h1 className="mb-6 text-2xl font-bold text-gray-900">Cadastrar veículo</h1>
                 <form onSubmit={handleSubmit} className="grid gap-6">
                     <section>
@@ -401,17 +381,23 @@ export default function CadastrarVeiculoPage() {
                                     type="file"
                                     accept="image/jpeg,image/png,image/webp"
                                     multiple
+                                    disabled={carregando || modalAberto}
                                     onChange={(event) => {
                                         adicionarImagens(Array.from(event.target.files ?? []));
                                         event.target.value = "";
                                     }}
-                                    className="rounded-lg border border-gray-300 bg-white p-3 font-normal"
+                                    className="w-full min-w-0 rounded-lg border border-gray-300 bg-white p-3 font-normal"
                                 />
                             </label>
                             <p className="mt-2 text-xs text-gray-500">
-                                Selecione imagens JPEG, PNG ou WebP. Tamanho máximo: 5 MB por
-                                imagem.
+                                Selecione até {LIMITE_IMAGENS} imagens JPEG, PNG ou WebP de até
+                                5 MB cada. A primeira será a foto principal.
                             </p>
+                            {imagensSelecionadas.length === LIMITE_IMAGENS && (
+                                <p role="status" className="mt-2 text-sm text-gray-700">
+                                    Limite de {LIMITE_IMAGENS} fotografias atingido.
+                                </p>
+                            )}
                             {avisoImagens && (
                                 <p
                                     role="alert"
@@ -420,22 +406,14 @@ export default function CadastrarVeiculoPage() {
                                     {avisoImagens}
                                 </p>
                             )}
-                            {imagensSelecionadas.length > 0 ? (
-                                <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3">
-                                    {imagensSelecionadas.map((imagem, index) => (
-                                        <MiniaturaImagem
-                                            key={imagem.id}
-                                            imagem={imagem}
-                                            index={index}
-                                            remover={removerImagem}
-                                        />
-                                    ))}
-                                </div>
-                            ) : (
-                                <p className="mt-5 rounded-lg bg-white p-4 text-center text-sm text-gray-500">
-                                    Nenhuma imagem selecionada.
-                                </p>
-                            )}
+                            <div className="mt-5">
+                                <GaleriaOrdenavel
+                                    fotos={imagensSelecionadas}
+                                    setFotos={setImagensSelecionadas}
+                                    remover={removerImagem}
+                                    desabilitado={carregando || modalAberto}
+                                />
+                            </div>
                         </div>
                     </section>
 
@@ -570,21 +548,7 @@ export default function CadastrarVeiculoPage() {
                                         {imagensSelecionadas.length} imagens
                                     </span>
                                 </div>
-                                {imagensSelecionadas.length > 0 ? (
-                                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                                        {imagensSelecionadas.map((imagem, index) => (
-                                            <MiniaturaImagem
-                                                key={imagem.id}
-                                                imagem={imagem}
-                                                index={index}
-                                            />
-                                        ))}
-                                    </div>
-                                ) : (
-                                    <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
-                                        Nenhuma imagem foi selecionada para este veículo.
-                                    </p>
-                                )}
+                                <GaleriaRevisao fotos={imagensSelecionadas} />
                             </section>
                             {erro && (
                                 <p

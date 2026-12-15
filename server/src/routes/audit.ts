@@ -1,10 +1,6 @@
 import { Router } from "express";
 
-import { AcaoAuditoria, ResultadoAuditoria } from "../generated/prisma/client.js";
-
 import { exigirAdmin } from "../middlewares/exigirAdmin.js";
-
-import { registrarAuditoria } from "../services/audit.js";
 
 import { capturarErro } from "../services/monitoring.js";
 
@@ -76,34 +72,6 @@ router.get("/", exigirAdmin, async (req, res) => {
         return res.status(500).json({
             ok: false,
             erro: "Erro ao buscar logs de auditoria.",
-        });
-    }
-});
-
-/* Registrar log administrativo */
-router.post("/login", exigirAdmin, async (req, res) => {
-    try {
-        await registrarAuditoria({
-            acao: AcaoAuditoria.ADMIN_LOGIN,
-            resultado: ResultadoAuditoria.SUCESSO,
-            adminId: res.locals.usuario.id,
-        });
-
-        return res.json({
-            ok: true,
-        });
-    } catch (error) {
-        capturarErro(error, "audit", "registrar_login_admin");
-
-        logError("admin_login_audit_failed", error, {
-            component: "audit",
-            operation: "registrar_login_admin",
-            status: 500,
-        });
-
-        return res.status(500).json({
-            ok: false,
-            erro: "Erro ao registrar auditoria.",
         });
     }
 });

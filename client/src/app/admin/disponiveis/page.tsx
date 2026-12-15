@@ -38,6 +38,7 @@ export default function DisponiveisPage() {
     const [disponiveis, setDisponiveis] = useState<Veiculo[]>([]);
     const [carregando, setCarregando] = useState(true);
     const [erro, setErro] = useState("");
+    const [avisoVenda, setAvisoVenda] = useState("");
 
     useEffect(() => {
         let ativo = true;
@@ -71,6 +72,7 @@ export default function DisponiveisPage() {
 
     async function marcarComoVendido(id: number): Promise<boolean> {
         setErro("");
+        setAvisoVenda("");
 
         try {
             const resposta = await adminFetch(`/veiculos/${id}/vendido`, {
@@ -96,6 +98,10 @@ export default function DisponiveisPage() {
                 );
             }
 
+            const resultado = await resposta.json().catch(() => null);
+            if (!resultado || resultado.limpezaImagens === "pendente" || resultado.aviso) {
+                setAvisoVenda("Venda concluída. A limpeza das imagens precisa de verificação.");
+            }
             setDisponiveis((atual) => atual.filter((veiculo) => veiculo.id !== id));
 
             return true;
@@ -128,6 +134,12 @@ export default function DisponiveisPage() {
                 {erro && (
                     <p role="alert" className="mb-4 rounded-xl bg-red-50 p-4 text-sm text-red-600">
                         {erro}
+                    </p>
+                )}
+
+                {avisoVenda && (
+                    <p role="status" className="mb-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-800">
+                        {avisoVenda}
                     </p>
                 )}
 
