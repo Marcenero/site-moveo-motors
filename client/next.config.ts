@@ -8,7 +8,9 @@ function getOrigin(value: string | undefined) {
     }
 
     try {
-        return new URL(value).origin;
+        const url = new URL(value);
+        return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password &&
+            !url.hostname.includes("*") ? url.origin : null;
     } catch {
         return null;
     }
@@ -16,6 +18,24 @@ function getOrigin(value: string | undefined) {
 
 const apiOrigin = getOrigin(process.env.NEXT_PUBLIC_API_URL);
 const supabaseOrigin = getOrigin(process.env.NEXT_PUBLIC_SUPABASE_URL);
+const imageStorageOrigin = getOrigin(
+    process.env.NEXT_PUBLIC_IMAGE_STORAGE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL
+);
+
+function storageImagePattern(): NonNullable<NonNullable<NextConfig["images"]>["remotePatterns"]> {
+    if (!imageStorageOrigin) return [];
+    const url = new URL(imageStorageOrigin);
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && local && !isProduction)) {
+        return [];
+    }
+    return [{
+        protocol: url.protocol === "https:" ? "https" : "http",
+        hostname: url.hostname,
+        port: url.port,
+        pathname: "/storage/v1/object/public/Imagens/**",
+    }];
+}
 
 const connectSrc = [
     "'self'",
@@ -31,6 +51,7 @@ const imgSrc = [
     "data:",
     "blob:",
     supabaseOrigin,
+    imageStorageOrigin,
     "https://*.tile.openstreetmap.org",
     "https://www.facebook.com",
 ].filter(Boolean);
@@ -100,12 +121,7 @@ const nextConfig: NextConfig = {
 
     images: {
         remotePatterns: [
-            {
-                protocol: "https",
-                hostname: "ivkslwgbabkzmpppuscv.supabase.co",
-                port: "",
-                pathname: "/storage/v1/object/public/Imagens/**",
-            },
+            ...storageImagePattern(),
             {
                 protocol: "https",
                 hostname: "images.unsplash.com",

@@ -12,6 +12,7 @@
         "prebuild": "prisma generate",
         "build": "tsc && npm run sentry:sourcemaps",
         "start": "node --import ./dist/instrument.js dist/index.js",
+        "imagens:reconciliar": "tsx src/reconciliar-imagens.ts",
         "sentry:sourcemaps": "sentry-cli sourcemaps inject --org unnamed-f6 --project moveo-motors-monitoring ./dist && sentry-cli sourcemaps upload --org unnamed-f6 --project moveo-motors-monitoring ./dist"
     },
     "keywords": [],

@@ -27,11 +27,64 @@ model Veiculo {
 }
 
 model ImagemVeiculo {
-  id        Int     @id @default(autoincrement())
-  url       String
-  ordem     Int     @default(0)
-  veiculoId Int
-  veiculo   Veiculo @relation(fields: [veiculoId], references: [id], onDelete: Cascade)
+  id             Int           @id @default(autoincrement())
+  url            String
+  ordem          Int           @default(0)
+  veiculoId      Int
+  veiculo        Veiculo       @relation(fields: [veiculoId], references: [id], onDelete: Cascade)
+  objetoImagemId String?       @db.Uuid
+  objetoImagem   ObjetoImagem? @relation(fields: [objetoImagemId], references: [id], onDelete: Restrict)
+
+  @@index([objetoImagemId])
+}
+
+enum TipoOperacaoVeiculo {
+  CADASTRO
+  EDICAO
+}
+
+enum EstadoObjetoImagem {
+  ENVIANDO
+  PRONTO
+  ASSOCIADO
+  DESCARTADO
+  EXCLUINDO
+  EXCLUIDO
+}
+
+model OperacaoVeiculo {
+  id               String              @id @db.Uuid
+  adminId          String
+  tipo             TipoOperacaoVeiculo
+  veiculoId        Int?
+  criadaEm         DateTime            @default(now())
+  expiraEm         DateTime
+  hashConfirmacao  String?
+  resposta         Json?
+  fotosSelecionadas String[]           @db.Uuid
+  objetos          ObjetoImagem[]
+}
+
+model ObjetoImagem {
+  id            String             @id @db.Uuid
+  operacaoId    String             @db.Uuid
+  operacao      OperacaoVeiculo    @relation(fields: [operacaoId], references: [id], onDelete: Restrict)
+  fotoId        String             @db.Uuid
+  bucket        String
+  caminho       String
+  conteudoHash  String
+  estado        EstadoObjetoImagem @default(ENVIANDO)
+  criadoEm      DateTime           @default(now())
+  leaseAte      DateTime?
+  limparApos    DateTime?
+  tentativas    Int                @default(0)
+  ultimaFalha   String?
+  verificacaoFinal Boolean         @default(false)
+  imagens       ImagemVeiculo[]
+
+  @@unique([bucket, caminho])
+  @@index([operacaoId, fotoId])
+  @@index([estado, limparApos, id])
 }
 
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.

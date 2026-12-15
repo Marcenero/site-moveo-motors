@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { receberImagens } from "../src/middlewares/uploadImagens.ts";
+import { receberUmaImagem } from "../src/middlewares/uploadImagens.ts";
+import { abrirOperacaoSchema } from "../src/schemas/operacaoVeiculo.ts";
 import { atualizarVeiculoSchema, criarVeiculoSchema } from "../src/schemas/veiculo.ts";
 
 async function enviarImagens(arquivos) {
@@ -17,7 +19,7 @@ async function enviarImagens(arquivos) {
         "content-length": String(corpo.length),
     };
     await new Promise((resolve, reject) => {
-        receberImagens(req, {}, (erro) => (erro ? reject(erro) : resolve()));
+        receberUmaImagem(req, {}, (erro) => (erro ? reject(erro) : resolve()));
     });
     return req.files;
 }
@@ -29,17 +31,19 @@ test("Multer aceita exatamente 5 MB, aceita JPEG, PNG e WebP e rejeita um byte a
         { tipo: "image/png", tamanho: 1 },
         { tipo: "image/webp", tamanho: 1 },
     ];
-    const recebidos = await enviarImagens(arquivos);
-    assert.deepEqual(recebidos.map(({ mimetype, size }) => ({ tipo: mimetype, tamanho: size })), arquivos);
+    for (const arquivo of arquivos) {
+        const [recebido] = await enviarImagens([arquivo]);
+        assert.deepEqual({ tipo: recebido.mimetype, tamanho: recebido.size }, arquivo);
+    }
     await assert.rejects(enviarImagens([{ tipo: "image/jpeg", tamanho: limite + 1 }]), {
         code: "LIMIT_FILE_SIZE",
     });
     await assert.rejects(enviarImagens([{ tipo: "image/gif", tamanho: 1 }]), /JPEG, PNG ou WebP/);
 });
 
-test("Multer e schemas de criação e edição aceitam 20 fotos e rejeitam 21", async () => {
-    const arquivos = Array.from({ length: 21 }, () => ({ tipo: "image/png", tamanho: 1 }));
-    assert.equal((await enviarImagens(arquivos.slice(0, 20))).length, 20);
+test("Multer recebe uma foto por envio e os schemas aceitam 20 fotos por veículo e rejeitam 21", async () => {
+    const arquivos = Array.from({ length: 2 }, () => ({ tipo: "image/png", tamanho: 1 }));
+    assert.equal((await enviarImagens(arquivos.slice(0, 1))).length, 1);
     await assert.rejects(enviarImagens(arquivos), { code: "LIMIT_FILE_COUNT" });
 
     const veiculo = {
@@ -62,7 +66,11 @@ test("Multer e schemas de criação e edição aceitam 20 fotos e rejeitam 21", 
         const edicao = atualizarVeiculoSchema.safeParse({
             imagens: urls.map((url, i) => (i === 0 ? { id: 1 } : { url })),
         });
+        const operacao = abrirOperacaoSchema.safeParse({
+            id: randomUUID(), tipo: "CADASTRO", fotoIds: Array.from({ length: total }, () => randomUUID()),
+        });
         assert.equal(criacao.success, total === 20);
         assert.equal(edicao.success, total === 20);
+        assert.equal(operacao.success, total === 20);
     }
 });

@@ -63,32 +63,82 @@ function urlImagemValida(valor: unknown): valor is string {
     }
 }
 
-export async function uploadImagensNoBackend(arquivos: File[]): Promise<string[]> {
-    if (arquivos.length === 0) return [];
+async function mensagemUpload(resposta: Response) {
+    if (resposta.status === 401) return "Sua sessão expirou. Entre novamente para retomar a operação.";
+    if (resposta.status === 429) return "Muitos uploads. Aguarde alguns minutos e tente novamente.";
+    const dadosErro = await resposta.json().catch(() => null);
+    const mensagem = dadosErro?.erro || dadosErro?.error;
+    if (typeof mensagem === "string") return mensagem;
+    if (resposta.status === 403) return "Você não possui permissão para enviar imagens.";
+    if (resposta.status === 413) {
+        return "O envio excede o limite de tamanho por requisição do servidor.";
+    }
+    return "Não foi possível enviar as fotografias. Tente novamente para retomar o envio.";
+}
 
+type OperacaoImagens = {
+    id: string;
+    fotos: { fotoId: string; url: string }[];
+    resposta: { aviso?: string } | null;
+};
+
+export function useOperacaoImagens(tipo: "CADASTRO" | "EDICAO", veiculoId?: string) {
+    const chave = `moveo:operacao:${tipo}:${veiculoId ?? ""}`;
+    const operacaoRef = useRef<{ chave: string; id: string } | null>(null);
+
+    function encerrar() {
+        operacaoRef.current = null;
+        try { sessionStorage.removeItem(chave); } catch { /* Armazenamento indisponível. */ }
+    }
+
+    async function abrir(arquivos: File[]) {
+        const fotos = await identificarFotos(arquivos);
+        let salvo: string | null = null;
+        try { salvo = sessionStorage.getItem(chave); } catch { /* A referência cobre a aba atual. */ }
+        const id = (operacaoRef.current?.chave === chave ? operacaoRef.current.id : salvo) ??
+            crypto.randomUUID();
+        operacaoRef.current = { chave, id };
+        try { sessionStorage.setItem(chave, id); } catch { /* Armazenamento indisponível. */ }
+        const resposta = await adminFetch("/veiculos/operacoes", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                id, tipo, fotoIds: fotos.map(({ fotoId }) => fotoId),
+                ...(tipo === "EDICAO" ? { veiculoId: Number(veiculoId) } : {}),
+            }),
+        });
+        if (!resposta.ok) {
+            const mensagem = await mensagemUpload(resposta);
+            if (resposta.status === 410 || (resposta.status === 404 && mensagem === "Operação indisponível.")) {
+                encerrar();
+            }
+            throw new Error(mensagem);
+        }
+        const dados: OperacaoImagens = await resposta.json();
+        if (dados.id !== id || !Array.isArray(dados.fotos)) {
+            throw new Error("O servidor retornou uma operação de imagens inválida.");
+        }
+        return { operacao: dados, fotos };
+    }
+
+    return { abrir, encerrar };
+}
+
+async function hashHex(bytes: ArrayBuffer | Uint8Array<ArrayBuffer>) {
+    const hash = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function enviarUmaFoto(arquivo: File, operacaoId: string, fotoId: string) {
     const formData = new FormData();
-    arquivos.forEach((arquivo) => formData.append("imagens", arquivo));
-
+    formData.append("imagens", arquivo);
     const resposta = await adminFetch("/veiculos/upload-imagens", {
         method: "POST",
+        headers: { "x-operacao-id": operacaoId, "x-foto-id": fotoId },
         body: formData,
     });
-
     if (!resposta.ok) {
-        if (resposta.status === 401) throw new Error("Sua sessão expirou. Faça login novamente.");
-        if (resposta.status === 429) {
-            throw new Error(
-                "Muitos uploads foram realizados. Aguarde alguns minutos e tente novamente."
-            );
-        }
-        const dadosErro = await resposta.json().catch(() => null);
-        const mensagem = dadosErro?.erro || dadosErro?.error;
-        if (typeof mensagem === "string") throw new Error(mensagem);
-        if (resposta.status === 403)
-            throw new Error("Você não possui permissão para enviar imagens.");
-        if (resposta.status === 413)
-            throw new Error("O envio excede o limite de tamanho por requisição do servidor.");
-        throw new Error("Erro ao enviar imagens.");
+        throw new Error(await mensagemUpload(resposta));
     }
 
     const dados: unknown = await resposta.json().catch(() => null);
@@ -101,9 +151,35 @@ export async function uploadImagensNoBackend(arquivos: File[]): Promise<string[]
     ) {
         throw new Error("O servidor retornou uma lista de imagens inválida.");
     }
-    if (dados.urls.length !== arquivos.length) {
+    const [url] = dados.urls;
+    if (dados.urls.length !== 1 || url === undefined) {
         throw new Error("O servidor retornou uma quantidade de imagens diferente da enviada.");
     }
+    return url;
+}
 
-    return dados.urls;
+async function identificarFotos(arquivos: File[]) {
+    const ocorrencias = new Map<string, number>();
+    const fotos: { arquivo: File; fotoId: string }[] = [];
+    for (const arquivo of arquivos) {
+        const conteudo = await hashHex(await arquivo.arrayBuffer());
+        const ocorrencia = (ocorrencias.get(conteudo) ?? 0) + 1;
+        ocorrencias.set(conteudo, ocorrencia);
+        const chave = await hashHex(new TextEncoder().encode(`${conteudo}:${ocorrencia}`));
+        const fotoId = `${chave.slice(0, 8)}-${chave.slice(8, 12)}-8${chave.slice(13, 16)}-8${chave.slice(17, 20)}-${chave.slice(20, 32)}`;
+        fotos.push({ arquivo, fotoId });
+    }
+    return fotos;
+}
+
+export async function uploadImagensNoBackend(
+    fotos: { arquivo: File; fotoId: string }[], operacao: OperacaoImagens
+) {
+    const prontas = new Map(operacao.fotos.map(({ fotoId, url }) => [fotoId, url]));
+    const urls: string[] = [];
+    for (const { arquivo, fotoId } of fotos) {
+        const pronta = prontas.get(fotoId);
+        urls.push(urlImagemValida(pronta) ? pronta : await enviarUmaFoto(arquivo, operacao.id, fotoId));
+    }
+    return urls;
 }

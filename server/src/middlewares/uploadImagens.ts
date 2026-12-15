@@ -3,18 +3,17 @@ import {
     ERRO_FORMATO_IMAGEM,
     FORMATOS_IMAGEM,
     LIMITE_IMAGEM_BYTES,
-    LIMITE_IMAGENS,
 } from "../schemas/limitesImagens.js";
 
 const tiposPermitidos = new Set(FORMATOS_IMAGEM.map((formato) => `image/${formato}`));
 
-export const receberImagens = multer({
+export const receberUmaImagem = multer({
     storage: multer.memoryStorage(),
     limits: {
         fileSize: LIMITE_IMAGEM_BYTES,
-        files: LIMITE_IMAGENS,
+        files: 1,
         fields: 0,
-        parts: LIMITE_IMAGENS,
+        parts: 1,
     },
     fileFilter: (_req, arquivo, callback) => {
         if (!tiposPermitidos.has(arquivo.mimetype)) {
@@ -22,4 +21,4 @@ export const receberImagens = multer({
         }
         callback(null, true);
     },
-}).array("imagens", LIMITE_IMAGENS);
+}).array("imagens", 1);

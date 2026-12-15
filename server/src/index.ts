@@ -16,7 +16,6 @@ import healthRoutes from "./routes/health.js";
 import {
     ERRO_FORMATO_IMAGEM,
     LIMITE_IMAGEM_MB,
-    LIMITE_IMAGENS,
 } from "./schemas/limitesImagens.js";
 
 const app = express();
@@ -128,7 +127,7 @@ app.use((erro: unknown, req: Request, res: Response, _next: NextFunction) => {
     //Erros do Multer
     if (erro instanceof multer.MulterError) {
         if (erro.code === "LIMIT_FILE_SIZE") {
-            return res.status(403).json({
+            return res.status(413).json({
                 ok: false,
                 erro: `Uma das imagens excede o limite de ${LIMITE_IMAGEM_MB} MB.`,
             });
@@ -137,7 +136,7 @@ app.use((erro: unknown, req: Request, res: Response, _next: NextFunction) => {
         if (erro.code === "LIMIT_FILE_COUNT") {
             return res.status(400).json({
                 ok: false,
-                erro: `O limite é de ${LIMITE_IMAGENS} imagens por envio.`,
+                erro: "Envie uma fotografia por requisição.",
             });
         }
 

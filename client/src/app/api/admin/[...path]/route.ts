@@ -28,6 +28,7 @@ function rotaPermitida(metodo: string, path: string[]): boolean {
         return (
             caminho === "/veiculos" ||
             /^\/veiculos\/\d+$/.test(caminho) ||
+            /^\/veiculos\/operacoes\/[0-9a-f-]{36}$/i.test(caminho) ||
             caminho === "/veiculos/vendas/ultimos-45-dias" ||
             caminho === "/audit"
         );
@@ -36,6 +37,7 @@ function rotaPermitida(metodo: string, path: string[]): boolean {
     if (metodo === "POST") {
         return (
             caminho === "/veiculos" ||
+            caminho === "/veiculos/operacoes" ||
             caminho === "/veiculos/upload-imagens"
         );
     }
@@ -131,21 +133,26 @@ async function encaminhar(request: NextRequest, contexto: Contexto) {
     if (contentType) {
         headers.set("Content-Type", contentType);
     }
+    for (const nome of ["x-operacao-id", "x-foto-id"]) {
+        const valor = request.headers.get(nome);
+        if (valor) headers.set(nome, valor);
+    }
 
     const possuiCorpo = !["GET", "HEAD"].includes(request.method);
-
-    // Mantém JSON e FormData, incluindo uploads de imagens.
-    const corpo = possuiCorpo ? await request.arrayBuffer() : undefined;
+    const upload = request.method === "POST" && path.join("/") === "veiculos/upload-imagens";
 
     try {
-        const response = await fetch(destino, {
+        const corpo = upload ? request.body : possuiCorpo ? await request.arrayBuffer() : undefined;
+        const init: RequestInit & { duplex?: "half" } = {
             method: request.method,
             headers,
             body: corpo,
             cache: "no-store",
             signal: AbortSignal.timeout(30000),
             redirect: "manual",
-        });
+            ...(upload && corpo ? { duplex: "half" } : {}),
+        };
+        const response = await fetch(destino, init);
 
         const respostaHeaders = new Headers();
 
@@ -154,6 +161,8 @@ async function encaminhar(request: NextRequest, contexto: Contexto) {
         if (tipo) {
             respostaHeaders.set("Content-Type", tipo);
         }
+        const retryAfter = response.headers.get("Retry-After");
+        if (retryAfter) respostaHeaders.set("Retry-After", retryAfter);
 
         respostaHeaders.set("Cache-Control", "no-store");
 
@@ -161,7 +170,13 @@ async function encaminhar(request: NextRequest, contexto: Contexto) {
             status: response.status,
             headers: respostaHeaders,
         });
-    } catch {
+    } catch (erro) {
+        if (erro instanceof Error && erro.name === "TimeoutError") {
+            return NextResponse.json(
+                { ok: false, erro: "O servidor demorou a responder. Repita a confirmação para retomar a operação." },
+                { status: 504 }
+            );
+        }
         return NextResponse.json(
             { ok: false, erro: "Erro ao consultar o backend." },
             { status: 502 }

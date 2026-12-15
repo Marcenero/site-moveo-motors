@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Response } from "express";
 import * as Sentry from "@sentry/node";
 
 import { supabase } from "../services/supabase.js";
@@ -8,17 +8,24 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../services/prisma.js";
 
 import { registrarAuditoria } from "../services/audit.js";
-import { criarVeiculoComAuditoria } from "../services/criarVeiculo.js";
+import { criarVeiculoNaTransacao } from "../services/criarVeiculo.js";
+import { BUCKET_IMAGENS } from "../services/caminhosImagens.js";
+import {
+    abrirOperacao, associarUploads, bloquearVeiculo, CARENCIA_LIMPEZA, concluirUpload,
+    confirmarOperacao, ErroOperacaoVeiculo, exigirOperacaoAtiva, registrarImagensDesvinculadas,
+    reservarUpload,
+} from "../services/operacoesVeiculo.js";
 import { capturarErro } from "../services/monitoring.js";
 import { logError, logInfo } from "../services/logger.js";
 
 import sharp, { type Metadata } from "sharp";
 
 import { exigirAdmin } from "../middlewares/exigirAdmin.js";
-import { receberImagens } from "../middlewares/uploadImagens.js";
+import { receberUmaImagem } from "../middlewares/uploadImagens.js";
 import { rateLimit } from "express-rate-limit";
 
 import { FORMATOS_IMAGEM } from "../schemas/limitesImagens.js";
+import { abrirOperacaoSchema, uuidOperacao } from "../schemas/operacaoVeiculo.js";
 import {
     atualizarVeiculoSchema,
     criarVeiculoSchema,
@@ -32,118 +39,22 @@ const MAX_IMAGE_WIDTH = 8000;
 const MAX_IMAGE_HEIGHT = 8000;
 const MAX_IMAGE_PIXELS = 40_000_000;
 
-/* Funções */
-function extrairCaminhoStorageDaUrl(url: string) {
-    try {
-        const marcador = "/storage/v1/object/public/Imagens/";
-
-        const indice = url.indexOf(marcador);
-
-        if (indice === -1) {
-            return null;
-        }
-
-        const caminho = decodeURIComponent(url.slice(indice + marcador.length));
-
-        if (!caminho.startsWith("veiculos/")) {
-            return null;
-        }
-
-        return caminho;
-    } catch {
-        return null;
-    }
+function imagemPublica(imagem: { id: number; ordem: number; url: string; veiculoId: number }) {
+    const { id, ordem, url, veiculoId } = imagem;
+    return { id, ordem, url, veiculoId };
 }
 
-async function removerImagensOrfas(urls: string[]) {
-    if (urls.length === 0) {
-        return;
-    }
+const storageImagens = supabase.storage.from(BUCKET_IMAGENS);
+const storageBase = storageImagens.getPublicUrl("").data.publicUrl;
 
-    const urlsUnicas = [...new Set(urls)];
-
-    const imagensReferenciadas = await prisma.imagemVeiculo.findMany({
-        where: {
-            url: {
-                in: urlsUnicas,
-            },
-        },
-
-        select: {
-            url: true,
-        },
-    });
-
-    const urlsReferenciadas = new Set(imagensReferenciadas.map((imagem) => imagem.url));
-
-    const caminhosOrfaos = urlsUnicas
-        .filter((url) => !urlsReferenciadas.has(url))
-        .map(extrairCaminhoStorageDaUrl)
-        .filter((caminho): caminho is string => caminho !== null);
-
-    if (caminhosOrfaos.length === 0) {
-        return;
-    }
-
-    const { error } = await supabase.storage.from("Imagens").remove(caminhosOrfaos);
-
-    if (error) {
-        throw error;
-    }
+function lerUuid(valor: unknown) {
+    const resultado = uuidOperacao.safeParse(valor);
+    if (!resultado.success) throw new ErroOperacaoVeiculo("Identificador de operação ou fotografia inválido.", 400);
+    return resultado.data;
 }
 
-class ErroImagensVeiculo extends Error {
-    constructor(
-        mensagem: string,
-        public readonly status = 400
-    ) {
-        super(mensagem);
-        this.name = "ErroImagensVeiculo";
-    }
-}
-
-function urlImagemNovaPermitida(valor: string): boolean {
-    try {
-        const prefixo = supabase.storage
-            .from("Imagens")
-            .getPublicUrl("veiculos/").data.publicUrl;
-
-        const base = new URL(prefixo);
-        const candidata = new URL(valor);
-
-        const nomeArquivo = candidata.pathname.slice(
-            base.pathname.length
-        );
-
-        return (
-            candidata.origin === base.origin &&
-            candidata.pathname.startsWith(base.pathname) &&
-            candidata.search === "" &&
-            candidata.hash === "" &&
-            /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.webp$/i.test(
-                nomeArquivo
-            )
-        );
-    } catch {
-        return false;
-    }
-}
-
-async function tentarLimparUploadsOrfaos(urls: string[]) {
-    const urlsValidas = urls.filter(urlImagemNovaPermitida);
-
-    if (urlsValidas.length === 0) return;
-
-    try {
-        await removerImagensOrfas(urlsValidas);
-    } catch (error) {
-        capturarErro(error, "storage", "limpar_uploads_orfaos");
-
-        logError("orphan_upload_cleanup_failed", error, {
-            component: "storage",
-            operation: "limpar_uploads_orfaos",
-        });
-    }
+function responderErroOperacao(res: Response, erro: ErroOperacaoVeiculo) {
+    return res.status(erro.status).json({ ok: false, erro: erro.message });
 }
 
 /* Funções auxiliares para a rota de informações da tabela */
@@ -203,29 +114,29 @@ async function validarImagem(arquivo: Express.Multer.File) {
             limitInputPixels: MAX_IMAGE_PIXELS,
         }).metadata();
     } catch {
-        throw new Error("A imagem está corrompida ou posssui dimensões inválidas.");
+        throw new ErroOperacaoVeiculo("A imagem está corrompida ou possui dimensões inválidas.", 400);
     }
 
     const { width, height, format } = metadata;
 
     if (!width || !height || !format) {
-        throw new Error("Não foi possível identificar as dimensões da imagem.");
+        throw new ErroOperacaoVeiculo("Não foi possível identificar as dimensões da imagem.", 400);
     }
 
     if (!FORMATOS_IMAGEM.includes(format)) {
-        throw new Error("Formato real da imagem não permitido.");
+        throw new ErroOperacaoVeiculo("Formato real da imagem não permitido. Utilize JPEG, PNG ou WebP.", 400);
     }
 
     if (width > MAX_IMAGE_WIDTH || height > MAX_IMAGE_HEIGHT) {
-        throw new Error(
-            `À imagem excede a resolução máxima de ${MAX_IMAGE_WIDTH}x${MAX_IMAGE_HEIGHT}px.`
+        throw new ErroOperacaoVeiculo(
+            `A imagem excede a resolução máxima de ${MAX_IMAGE_WIDTH}x${MAX_IMAGE_HEIGHT}px.`, 400
         );
     }
 
     const totalPixels = width * height;
 
     if (totalPixels > MAX_IMAGE_PIXELS) {
-        throw new Error("A imagem possui resolução total muito alta.");
+        throw new ErroOperacaoVeiculo("A imagem possui resolução total muito alta.", 400);
     }
 }
 
@@ -271,9 +182,63 @@ router.get("/", async (req, res) => {
 });
 
 /* Rota para cadastro de veículo */
+router.post("/operacoes", exigirAdmin, async (req, res) => {
+    const entrada = abrirOperacaoSchema.safeParse(req.body);
+    if (!entrada.success) return res.status(400).json({ ok: false, erro: "Operação inválida." });
+    try {
+        const { id, tipo } = entrada.data;
+        const operacao = await abrirOperacao(prisma, {
+            id, tipo, adminId: res.locals.usuario.id,
+            veiculoId: tipo === "EDICAO" ? entrada.data.veiculoId : null,
+        }, entrada.data.fotoIds);
+        if (!operacao.hashConfirmacao) exigirOperacaoAtiva(operacao);
+        const objetos = operacao.hashConfirmacao ? [] : await prisma.objetoImagem.findMany({
+            where: { operacaoId: id, estado: "PRONTO" },
+            select: { fotoId: true, caminho: true },
+        });
+        return res.json({
+            ok: true, id, expiraEm: operacao.expiraEm, resposta: operacao.resposta,
+            fotos: objetos.map(({ fotoId, caminho }) => ({
+                fotoId, url: storageImagens.getPublicUrl(caminho).data.publicUrl,
+            })),
+        });
+    } catch (erro) {
+        if (erro instanceof ErroOperacaoVeiculo) return responderErroOperacao(res, erro);
+        capturarErro(erro, "database", "abrir_operacao_veiculo");
+        return res.status(500).json({ ok: false, erro: "Não foi possível iniciar a operação." });
+    }
+});
+
+router.get("/operacoes/:operacaoId", exigirAdmin, async (req, res) => {
+    try {
+        const id = lerUuid(req.params.operacaoId);
+        const operacao = await prisma.operacaoVeiculo.findFirst({
+            where: { id, adminId: res.locals.usuario.id },
+            select: {
+                expiraEm: true, resposta: true, hashConfirmacao: true,
+                objetos: {
+                    where: { estado: "PRONTO" },
+                    select: { fotoId: true, caminho: true },
+                },
+            },
+        });
+        if (!operacao) throw new ErroOperacaoVeiculo("Operação indisponível.", 404);
+        if (!operacao.hashConfirmacao) exigirOperacaoAtiva(operacao);
+        return res.json({
+            ok: true, id, expiraEm: operacao.expiraEm, resposta: operacao.resposta,
+            fotos: operacao.objetos.map(({ fotoId, caminho }) => ({
+                fotoId, url: storageImagens.getPublicUrl(caminho).data.publicUrl,
+            })),
+        });
+    } catch (erro) {
+        if (erro instanceof ErroOperacaoVeiculo) return responderErroOperacao(res, erro);
+        capturarErro(erro, "database", "consultar_operacao_veiculo");
+        return res.status(500).json({ ok: false, erro: "Não foi possível consultar a operação." });
+    }
+});
+
 router.post("/", exigirAdmin, async (req, res) => {
     const resultado = criarVeiculoSchema.safeParse(req.body);
-
     if (!resultado.success) {
         return res.status(400).json({
             ok: false,
@@ -283,226 +248,118 @@ router.post("/", exigirAdmin, async (req, res) => {
     }
 
     const { imagens, ...dadosVeiculo } = resultado.data;
-
+    const adminId = res.locals.usuario.id;
     try {
-        const veiculo = await criarVeiculoComAuditoria(
-            prisma,
-            registrarAuditoria,
-            {
-                ...dadosVeiculo,
-
-                ...(imagens.length > 0
-                    ? {
-                          imagens: {
-                              create: imagens.map((url, index) => ({
-                                  url,
-                                  ordem: index,
-                              })),
-                          },
-                      }
-                    : {}),
-            },
-            res.locals.usuario.id
+        const id = lerUuid(req.header("x-operacao-id"));
+        const resposta = await confirmarOperacao(
+            prisma, { id, adminId, tipo: "CADASTRO", veiculoId: null }, resultado.data, async (tx) => {
+                const objetos = await associarUploads(tx, id, imagens, storageBase);
+                const veiculo = await criarVeiculoNaTransacao(tx, registrarAuditoria, {
+                    ...dadosVeiculo,
+                    ...(imagens.length ? {
+                        imagens: { create: imagens.map((url, ordem) => ({
+                            url, ordem, objetoImagem: { connect: { id: objetos.get(url)! } },
+                        })) },
+                    } : {}),
+                }, adminId);
+                return { ok: true, veiculo };
+            }
         );
-        return res.status(201).json({
-            ok: true,
-            veiculo,
+        return res.status(201).json(resposta);
+    } catch (erro) {
+        if (erro instanceof ErroOperacaoVeiculo) return responderErroOperacao(res, erro);
+        capturarErro(erro, "database", "cadastrar_veiculo");
+        logError("vehicle_create_failed", erro, {
+            component: "database", operation: "cadastrar_veiculo", status: 500,
         });
-    } catch (error) {
-        capturarErro(error, "database", "cadastrar_veiculo");
-
-        logError("vehicle_create_failed", error, {
-            component: "database",
-            operation: "cadastrar_veiculo",
-            status: 500,
-        });
-
         try {
-            await removerImagensOrfas(imagens);
-        } catch (erroLimpeza) {
-            capturarErro(erroLimpeza, "storage", "limpar_imagens_orfas");
-
-            logError("orphan_image_cleanup_failed", error, {
-                component: "storage",
-                operation: "limpar_imagens_orfas",
+            await registrarAuditoria({
+                acao: AcaoAuditoria.VEICULO_CRIADO, resultado: ResultadoAuditoria.FALHA, adminId,
             });
+        } catch (erroAuditoria) {
+            capturarErro(erroAuditoria, "audit", "registrar_falha_criacao");
         }
-
-        return res.status(500).json({
-            ok: false,
-            erro: "Erro ao cadastrar veículo.",
-        });
+        return res.status(500).json({ ok: false, erro: "Erro ao cadastrar veículo." });
     }
 });
 
-/* Rota para upload de imagens no cadastro */
 const limiteUpload = rateLimit({
     windowMs: 15 * 60 * 1000,
-
-    limit: 20,
-
+    limit: 60,
+    keyGenerator: (_req, res) => res.locals.usuario.id as string,
     standardHeaders: "draft-8",
     legacyHeaders: false,
-
     handler: (_req, res) => {
         Sentry.metrics.count("upload.rate_limited", 1);
-
-        return res.status(429).json({
-            ok: false,
-            erro: "Muitos uploads. Aguarde alguns minutos.",
-        });
+        return res.status(429).json({ ok: false, erro: "Muitos uploads. Aguarde alguns minutos." });
     },
 });
 
-router.post(
-    "/upload-imagens",
-    exigirAdmin,
-    limiteUpload,
-    receberImagens,
-    async (req, res) => {
-        const caminhosEnviados: string[] = [];
+router.post("/upload-imagens", exigirAdmin, limiteUpload, receberUmaImagem, async (req, res) => {
+    const adminId = res.locals.usuario.id;
+    let objetoId: string | undefined;
+    try {
+        const operacaoId = lerUuid(req.header("x-operacao-id"));
+        const fotoId = lerUuid(req.header("x-foto-id"));
+        const arquivo = (req.files as Express.Multer.File[] | undefined)?.[0];
+        if (!arquivo) throw new ErroOperacaoVeiculo("Nenhuma fotografia enviada.", 400);
+        const { objeto, pronto } = await reservarUpload(prisma, operacaoId, adminId, fotoId, arquivo.buffer);
+        const url = storageImagens.getPublicUrl(objeto.caminho).data.publicUrl;
+        if (pronto) return res.json({ ok: true, urls: [url] });
 
-        const usuario = res.locals.usuario;
+        objetoId = objeto.id;
+        await validarImagem(arquivo);
+        const imagem = await sharp(arquivo.buffer, { limitInputPixels: MAX_IMAGE_PIXELS })
+            .rotate()
+            .resize({ width: 1920, height: 1920, fit: "inside", withoutEnlargement: true })
+            .webp({ quality: 82, effort: 4 })
+            .toBuffer();
 
-        try {
-            const arquivos = req.files as Express.Multer.File[];
-
-            if (!arquivos || arquivos.length === 0) {
-                await registrarAuditoria({
-                    acao: AcaoAuditoria.IMAGENS_UPLOAD,
-                    resultado: ResultadoAuditoria.FALHA,
-                    adminId: usuario.id,
-                    detalhes: {
-                        motivo: "NENHUMA_IMAGEM_ENVIADA",
-                    },
-                });
-
-                return res.status(400).json({
-                    ok: false,
-                    erro: "Nenhuma imagem enviada.",
-                });
-            }
-
-            for (const arquivo of arquivos) {
-                await validarImagem(arquivo);
-            }
-
-            const urls: string[] = [];
-
-            for (const arquivo of arquivos) {
-                const imagemOtimizada = await sharp(arquivo.buffer)
-                    .rotate()
-                    .resize({
-                        width: 1920,
-                        height: 1920,
-                        fit: "inside",
-                        withoutEnlargement: true,
-                    })
-                    .webp({
-                        quality: 82,
-                        effort: 4,
-                    })
-                    .toBuffer();
-
-                const nomeArquivo = `${crypto.randomUUID()}.webp`;
-
-                const caminho = `veiculos/${nomeArquivo}`;
-
-                const { error } = await supabase.storage
-                    .from("Imagens")
-                    .upload(caminho, imagemOtimizada, {
-                        cacheControl: "31536000",
-                        upsert: false,
-                        contentType: "image/webp",
-                    });
-
-                if (error) {
-                    throw error;
-                }
-
-                caminhosEnviados.push(caminho);
-
-                const { data } = supabase.storage.from("Imagens").getPublicUrl(caminho);
-
-                urls.push(data.publicUrl);
-            }
-
-            await registrarAuditoria({
-                acao: AcaoAuditoria.IMAGENS_UPLOAD,
-                resultado: ResultadoAuditoria.SUCESSO,
-                adminId: usuario.id,
-                detalhes: {
-                    quantidadeImagens: urls.length,
-                },
-            });
-
-            Sentry.metrics.count("upload.success", 1, {
-                attributes: {
-                    component: "upload",
-                },
-            });
-
-            return res.json({
-                ok: true,
-                urls,
-            });
-        } catch (error) {
-            capturarErro(error, "upload", "upload_imagens");
-
-            Sentry.metrics.count("upload.failure", 1, {
-                attributes: {
-                    component: "upload",
-                },
-            });
-
-            logError("image_upload_failed", error, {
-                component: "upload",
-                operation: "upload_imagens",
-                status: 500,
-            });
-
-            if (caminhosEnviados.length > 0) {
-                const { error: erroLimpeza } = await supabase.storage
-                    .from("Imagens")
-                    .remove(caminhosEnviados);
-
-                if (erroLimpeza) {
-                    capturarErro(erroLimpeza, "storage", "limpar_upload_parcial");
-
-                    logError("partial_upload_cleanup_failed", erroLimpeza, {
-                        component: "storage",
-                        operation: "limpar_upload_parcial",
-                    });
-                }
-            }
-
+        const { error } = await storageImagens.upload(objeto.caminho, imagem, {
+            cacheControl: "31536000", upsert: false, contentType: "image/webp",
+        });
+        if (error) throw error;
+        await concluirUpload(prisma, objeto.id, operacaoId, adminId, (tx) =>
+            registrarAuditoria({
+                acao: AcaoAuditoria.IMAGENS_UPLOAD, resultado: ResultadoAuditoria.SUCESSO,
+                adminId, detalhes: { quantidadeImagens: 1 },
+            }, tx)
+        );
+        Sentry.metrics.count("upload.success", 1, { attributes: { component: "upload" } });
+        return res.json({ ok: true, urls: [url] });
+    } catch (erro) {
+        if (objetoId) {
             try {
-                await registrarAuditoria({
-                    acao: AcaoAuditoria.IMAGENS_UPLOAD,
-                    resultado: ResultadoAuditoria.FALHA,
-                    adminId: usuario.id,
-                    detalhes: {
-                        motivo: "ERRO_UPLOAD",
+                await prisma.objetoImagem.updateMany({
+                    where: { id: objetoId, estado: "ENVIANDO" },
+                    data: {
+                        estado: "DESCARTADO", limparApos: new Date(Date.now() + CARENCIA_LIMPEZA),
+                        ultimaFalha: "Envio não confirmado.",
                     },
                 });
-            } catch (erroAuditoria) {
-                capturarErro(erroAuditoria, "audit", "registrar_falha_upload");
-
-                logError("upload_failure_audit_failed", erroAuditoria, {
-                    component: "audit",
-                    operation: "registrar_falha_upload",
-                });
+            } catch (erroRegistro) {
+                capturarErro(erroRegistro, "database", "registrar_upload_pendente");
             }
-
-            return res.status(500).json({
-                ok: false,
-                erro: "Erro ao enviar imagens.",
-            });
         }
+        if (erro instanceof ErroOperacaoVeiculo && !objetoId) return responderErroOperacao(res, erro);
+        capturarErro(erro, "upload", "upload_imagens");
+        Sentry.metrics.count("upload.failure", 1, { attributes: { component: "upload" } });
+        logError("image_upload_failed", erro, {
+            component: "upload", operation: "upload_imagens", status: 500,
+        });
+        try {
+            await registrarAuditoria({
+                acao: AcaoAuditoria.IMAGENS_UPLOAD, resultado: ResultadoAuditoria.FALHA,
+                adminId, detalhes: { motivo: "ERRO_UPLOAD" },
+            });
+        } catch (erroAuditoria) {
+            capturarErro(erroAuditoria, "audit", "registrar_falha_upload");
+        }
+        if (erro instanceof ErroOperacaoVeiculo) return responderErroOperacao(res, erro);
+        return res.status(500).json({ ok: false, erro: "Não foi possível enviar a fotografia. Tente novamente." });
     }
-);
+});
 
-/* Rota para buscar vendas dos últimos 45 dias */
 router.get("/vendas/ultimos-45-dias", exigirAdmin, async (req, res) => {
     try {
         const hoje = new Date();
@@ -657,15 +514,12 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
         ...dados
     } = resultadoBody.data;
 
-    const urlsNovasInformadas =
-        imagensEdicao?.flatMap((imagem) =>
-            "url" in imagem ? [imagem.url] : []
-    ) ?? [];
-
     const usuario = res.locals.usuario;
 
     try {
-        const resultadoAtualizacao = await prisma.$transaction(async (tx) => {
+        const operacaoId = lerUuid(req.header("x-operacao-id"));
+        async function editar(tx: Prisma.TransactionClient) {
+            await bloquearVeiculo(tx, id);
             const existente = await tx.veiculo.findUnique({
                 where: { id },
                 include: {
@@ -679,7 +533,7 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
             });
 
             if (!existente) {
-                return null;
+                throw new ErroOperacaoVeiculo("Veículo não encontrado.", 404);
             }
 
             const dadosAtualizacao: Prisma.VeiculoUpdateInput = {};
@@ -794,8 +648,8 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
                     new Set(idsMantidos).size !== idsMantidos.length ||
                     new Set(urlsNovas).size !== urlsNovas.length
                 ) {
-                    throw new ErroImagensVeiculo(
-                        "Existem fotografias duplicadas na edição."
+                    throw new ErroOperacaoVeiculo(
+                        "Existem fotografias duplicadas na edição.", 400
                     );
                 }
 
@@ -805,34 +659,9 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
                 );
 
                 if (idsMantidos.some((imagemId) => !idsAtuais.has(imagemId))) {
-                    throw new ErroImagensVeiculo(
-                        "Uma das fotografias não pertence a este veículo."
+                    throw new ErroOperacaoVeiculo(
+                        "Uma das fotografias não pertence a este veículo.", 400
                     );
-                }
-
-                //Validar URLs das imagens recém-enviadas
-                if (urlsNovas.some((url) => !urlImagemNovaPermitida(url))) {
-                    throw new ErroImagensVeiculo(
-                        "Uma das novas fotografias possui URL inválida."
-                    );
-                }
-
-                //Impedir associação de arquivos já utilizados
-                if (urlsNovas.length > 0) {
-                    const imagemUtilizada =
-                        await tx.imagemVeiculo.findFirst({
-                            where: {
-                                url: { in: urlsNovas },
-                            },
-                            select: { id: true },
-                        });
-
-                    if (imagemUtilizada) {
-                        throw new ErroImagensVeiculo(
-                            "Uma das fotografias já está cadastrada.",
-                            409
-                        );
-                    }
                 }
 
                 //Comparar também a ordem
@@ -849,12 +678,11 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
                 }
             }
 
-            // Sem mudanças
             if (camposAlterados.length === 0) {
+                const { imagens, ...veiculo } = existente;
                 return {
-                    veiculo: existente,
-                    alterado: false,
-                    urlsRemovidas: [] as string[],
+                    ok: true, mensagem: "Nenhuma alteração foi realizada.",
+                    veiculo: { ...veiculo, imagens: imagens.map(imagemPublica) },
                 };
             }
 
@@ -867,7 +695,7 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
             }
 
             // Sincronizar as fotografias
-            let urlsRemovidas: string[] = [];
+            let imagensRemovidas: typeof existente.imagens = [];
 
             if (
                 imagensEdicao !== undefined &&
@@ -876,11 +704,10 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
                 const conjuntoMantidos = new Set(idsMantidos);
 
                 // Identificar arquivos removidos
-                urlsRemovidas = existente.imagens
-                    .filter(
-                        (imagem) => !conjuntoMantidos.has(imagem.id)
-                    )
-                    .map((imagem) => imagem.url);
+                imagensRemovidas = existente.imagens.filter(
+                    (imagem) => !conjuntoMantidos.has(imagem.id)
+                );
+                const objetos = await associarUploads(tx, operacaoId, urlsNovas, storageBase);
 
                 // Remover somente registros não preservados
                 await tx.imagemVeiculo.deleteMany({
@@ -915,6 +742,7 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
                                 veiculoId: id,
                                 url: imagem.url,
                                 ordem,
+                            objetoImagemId: objetos.get(imagem.url)!,
                             },
                         });
                     }
@@ -947,72 +775,21 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
                 tx
             );
 
+            const pendente = await registrarImagensDesvinculadas(tx, imagensRemovidas, storageBase);
+            const { imagens, ...veiculo } = atualizado;
             return {
-                veiculo: atualizado,
-                alterado: true,
-                urlsRemovidas,
+                ok: true, mensagem: "Veículo atualizado com sucesso.",
+                veiculo: { ...veiculo, imagens: imagens.map(imagemPublica) },
+                ...(pendente ? { aviso: "O veículo foi atualizado. A limpeza das fotografias removidas está pendente." } : {}),
             };
-        });
-
-        if (!resultadoAtualizacao) {
-            await tentarLimparUploadsOrfaos(urlsNovasInformadas);
-
-            return res.status(404).json({
-                ok: false,
-                erro: "Veículo não encontrado.",
-            });
         }
-
-        if (!resultadoAtualizacao.alterado) {
-            return res.json({
-                ok: true,
-                mensagem: "Nenhuma alteração foi realizada.",
-                veiculo: resultadoAtualizacao.veiculo,
-            });
-        }
-
-        let aviso: string | undefined;
-
-        if (resultadoAtualizacao.urlsRemovidas.length > 0) {
-            try {
-                await removerImagensOrfas(
-                    resultadoAtualizacao.urlsRemovidas
-                );
-            } catch (erroStorage) {
-                capturarErro(
-                    erroStorage,
-                    "storage",
-                    "remover_imagens_edicao"
-                );
-
-                logError(
-                    "vehicle_edit_image_cleanup_failed",
-                    erroStorage,
-                    {
-                        component: "storage",
-                        operation: "remover_imagens_edicao",
-                    }
-                );
-
-                aviso = "O veículo foi atualizado, mas algumas fotografias removidas ainda precisam ser excluídas do armazenamento.";
-            }
-        }
-
-        return res.json({
-            ok: true,
-            mensagem: "Veículo atualizado com sucesso.",
-            veiculo: resultadoAtualizacao.veiculo,
-            ...(aviso ? { aviso } : {}),
-        });
+        const resposta = await confirmarOperacao(
+            prisma, { id: operacaoId, adminId: usuario.id, tipo: "EDICAO", veiculoId: id },
+            resultadoBody.data, editar
+        );
+        return res.json(resposta);
     } catch (error) {
-        await tentarLimparUploadsOrfaos(urlsNovasInformadas);
-
-        if (error instanceof ErroImagensVeiculo) {
-            return res.status(error.status).json({
-                ok: false,
-                erro: error.message,
-            });
-        }
+        if (error instanceof ErroOperacaoVeiculo) return responderErroOperacao(res, error);
 
         capturarErro(error, "database", "atualizar_veiculo");
 
@@ -1059,111 +836,23 @@ router.patch("/:id/vendido", exigirAdmin, async (req, res) => {
     const usuario = res.locals.usuario;
 
     try {
-        const veiculo = await prisma.veiculo.findUnique({
-            where: {
-                id,
-            },
-
-            select: {
-                id: true,
-
-                imagens: {
-                    select: {
-                        url: true,
-                    },
-                },
-            },
-        });
-
-        if (!veiculo) {
-            return res.status(404).json({
-                ok: false,
-                erro: "Veículo não encontrado.",
+        const limpezaImagens = await prisma.$transaction(async (tx) => {
+            await bloquearVeiculo(tx, id);
+            const veiculo = await tx.veiculo.findUnique({
+                where: { id },
+                select: { imagens: { select: { url: true, objetoImagemId: true } } },
             });
-        }
-
-        await prisma.$transaction(async (tx) => {
-            await tx.veiculo.delete({
-                where: {
-                    id,
-                },
-            });
-
+            if (!veiculo) throw new ErroOperacaoVeiculo("Veículo não encontrado.", 404);
+            await tx.veiculo.delete({ where: { id } });
             await incrementarVendaDoDia(tx);
+            await registrarAuditoria({
+                acao: AcaoAuditoria.VEICULO_VENDIDO, resultado: ResultadoAuditoria.SUCESSO,
+                adminId: usuario.id, veiculoId: id,
+            }, tx);
 
-            await registrarAuditoria(
-                {
-                    acao: AcaoAuditoria.VEICULO_VENDIDO,
-                    resultado: ResultadoAuditoria.SUCESSO,
-                    adminId: usuario.id,
-                    veiculoId: id,
-                },
-                tx
-            );
+            return await registrarImagensDesvinculadas(tx, veiculo.imagens, storageBase)
+                ? "pendente" : "nao_necessaria";
         });
-
-        let limpezaImagens: "concluida" | "nao_necessaria" | "pendente" = "nao_necessaria";
-        try {
-            if (veiculo.imagens.length > 0) {
-                const base = new URL(supabase.storage.from("Imagens").getPublicUrl("veiculos/").data.publicUrl);
-                const classificar = (valor: string) => {
-                    try {
-                        const url = new URL(valor);
-                        if (urlImagemNovaPermitida(valor)) return "gerenciada" as const;
-                        if ((url.protocol === "https:" || url.protocol === "http:") &&
-                            url.origin !== base.origin && !url.pathname.includes("/storage/v1/object/")) {
-                            return "externa" as const;
-                        }
-                    } catch { /* URL inválida exige verificação. */ }
-                    return "incerta" as const;
-                };
-
-                const urls = [...new Set(veiculo.imagens.map((imagem) => imagem.url))];
-                const gerenciadas = urls.filter((url) => classificar(url) === "gerenciada");
-                let pendente = urls.some((url) => classificar(url) === "incerta");
-
-                if (gerenciadas.length > 0) {
-                    // Comparar caminhos canônicos com todas as referências restantes; uma URL
-                    // gerenciada não reconhecida impede a exclusão por segurança.
-                    const referencias = await prisma.imagemVeiculo.findMany({ select: { url: true } });
-                    const referenciaIncerta = referencias.some((imagem) => classificar(imagem.url) === "incerta");
-                    if (referenciaIncerta) {
-                        pendente = true;
-                    } else {
-                        const caminhosEmUso = new Set(referencias
-                            .filter((imagem) => classificar(imagem.url) === "gerenciada")
-                            .map((imagem) => extrairCaminhoStorageDaUrl(imagem.url)));
-                        const caminhos = [...new Set(gerenciadas.map(extrairCaminhoStorageDaUrl)
-                            .filter((caminho): caminho is string => caminho !== null && !caminhosEmUso.has(caminho)))];
-                        if (caminhos.length > 0) {
-                            const { data, error } = await supabase.storage.from("Imagens").remove(caminhos);
-                            if (error) throw error;
-                            const solicitados = new Set(caminhos);
-                            const confirmados = new Set<string>();
-                            const respostaExata = Array.isArray(data) && data.length === solicitados.size &&
-                                data.every((objeto) => {
-                                    if (!objeto || typeof objeto !== "object" ||
-                                        ("bucket_id" in objeto && objeto.bucket_id !== "Imagens") ||
-                                        typeof objeto.name !== "string" || !solicitados.has(objeto.name) ||
-                                        confirmados.has(objeto.name)) return false;
-                                    confirmados.add(objeto.name);
-                                    return true;
-                                });
-                            if (respostaExata && confirmados.size === solicitados.size) limpezaImagens = "concluida";
-                            else pendente = true;
-                        }
-                    }
-                }
-                if (pendente) limpezaImagens = "pendente";
-            }
-        } catch (error) {
-            limpezaImagens = "pendente";
-            capturarErro(error, "storage", "remover_imagens_veiculo_vendido");
-            logError("sold_vehicle_image_cleanup_failed", error, {
-                component: "storage",
-                operation: "remover_imagens_veiculo_vendido",
-            });
-        }
 
         if (limpezaImagens === "pendente") {
             logInfo("sold_vehicle_image_cleanup_pending", {
@@ -1184,6 +873,7 @@ router.patch("/:id/vendido", exigirAdmin, async (req, res) => {
                 : {}),
         });
     } catch (error) {
+        if (error instanceof ErroOperacaoVeiculo) return responderErroOperacao(res, error);
         capturarErro(error, "database", "marcar_veiculo_vendido");
 
         logError("vehicle_mark_sold_failed", error, {

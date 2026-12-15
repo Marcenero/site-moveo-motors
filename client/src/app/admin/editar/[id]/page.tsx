@@ -13,6 +13,7 @@ import {
     LIMITE_IMAGEM_MB,
     LIMITE_IMAGENS,
     uploadImagensNoBackend,
+    useOperacaoImagens,
     usePreviewsImagens,
 } from "../../../../lib/imagensVeiculo";
 import { logError } from "../../../../lib/logger";
@@ -93,6 +94,7 @@ export default function EditarVeiculoPage() {
     const [avisoFotos, setAvisoFotos] = useState("");
 
     const { adicionarPreviews, revogarPreview } = usePreviewsImagens();
+    const operacoes = useOperacaoImagens("EDICAO", typeof id === "string" ? id : undefined);
 
     useEffect(() => {
         async function buscarVeiculo() {
@@ -191,7 +193,14 @@ export default function EditarVeiculoPage() {
                 (foto): foto is FotoEdicao & { arquivo: File } => foto.arquivo !== undefined
             );
 
-            const urlsNovas = await uploadImagensNoBackend(novasFotos.map((foto) => foto.arquivo));
+            const { operacao, fotos: fotosParaEnviar } = await operacoes.abrir(
+                novasFotos.map((foto) => foto.arquivo)
+            );
+            if (operacao.resposta) {
+                concluirEdicao(operacao.resposta.aviso);
+                return;
+            }
+            const urlsNovas = await uploadImagensNoBackend(fotosParaEnviar, operacao);
 
             let indiceNovaFoto = 0;
 
@@ -209,6 +218,7 @@ export default function EditarVeiculoPage() {
                 method: "PATCH",
                 headers: {
                     "Content-Type": "application/json",
+                    "x-operacao-id": operacao.id,
                 },
                 body: JSON.stringify({
                     ...dadosRevisao,
@@ -251,9 +261,8 @@ export default function EditarVeiculoPage() {
                 );
             }
 
-            setModalAberto(false);
-
-            router.push("/admin/disponiveis");
+            const resultado = await resposta.json().catch(() => null);
+            concluirEdicao(resultado?.aviso);
         } catch (error) {
             logError("vehicle_update_failed", error, {
                 component: "admin",
@@ -268,6 +277,17 @@ export default function EditarVeiculoPage() {
             enviandoRef.current = false;
             setSalvando(false);
         }
+    }
+
+    function concluirEdicao(aviso: unknown) {
+        if (typeof aviso === "string") {
+            try {
+                sessionStorage.setItem("moveo:limpeza-edicao", "pendente");
+            } catch { /* A edição já foi confirmada. */ }
+        }
+        operacoes.encerrar();
+        setModalAberto(false);
+        router.push("/admin/disponiveis");
     }
 
     if (carregando) {

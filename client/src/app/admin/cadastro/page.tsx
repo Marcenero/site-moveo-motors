@@ -13,6 +13,7 @@ import {
     LIMITE_IMAGEM_MB,
     LIMITE_IMAGENS,
     uploadImagensNoBackend,
+    useOperacaoImagens,
     usePreviewsImagens,
 } from "../../../lib/imagensVeiculo";
 import { logError } from "../../../lib/logger";
@@ -74,6 +75,7 @@ export default function CadastrarVeiculoPage() {
     const [avisoImagens, setAvisoImagens] = useState("");
     const [imagensSelecionadas, setImagensSelecionadas] = useState<ImagemSelecionada[]>([]);
     const { adicionarPreviews, revogarPreview } = usePreviewsImagens();
+    const operacoes = useOperacaoImagens("CADASTRO");
     const [outrasInfos, setOutrasInfos] = useState<string[]>([]);
     const [novaInfo, setNovaInfo] = useState("");
     const [modalAberto, setModalAberto] = useState(false);
@@ -134,12 +136,18 @@ export default function CadastrarVeiculoPage() {
         setErro("");
         setCarregando(true);
         try {
-            const imagens = await uploadImagensNoBackend(
+            const { operacao, fotos } = await operacoes.abrir(
                 imagensSelecionadas.map((imagem) => imagem.arquivo)
             );
+            if (operacao.resposta) {
+                operacoes.encerrar();
+                router.push("/admin/disponiveis");
+                return;
+            }
+            const imagens = await uploadImagensNoBackend(fotos, operacao);
             const resposta = await adminFetch("/veiculos", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", "x-operacao-id": operacao.id },
                 body: JSON.stringify({ ...dadosRevisao, imagens }),
             });
             if (resposta.status === 401) {
@@ -155,6 +163,7 @@ export default function CadastrarVeiculoPage() {
                     dadosErro?.erro || dadosErro?.error || "Erro ao cadastrar veículo."
                 );
             }
+            operacoes.encerrar();
             setModalAberto(false);
             router.push("/admin/disponiveis");
         } catch (error) {

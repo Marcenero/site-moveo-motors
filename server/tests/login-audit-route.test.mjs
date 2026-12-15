@@ -61,6 +61,7 @@ test("rota de auditoria mantém leitura protegida e não registra POST de login"
 test("proxy recusa o antigo endpoint e preserva autorização e rotas de veículos", async () => {
     let state = { autorizado: true, usuario: { id: "admin-sintetico", email: "admin@example.invalid" } };
     let forwarded = 0;
+    let options;
     class SignJWT {
         setProtectedHeader() { return this; } setSubject() { return this; } setIssuer() { return this; }
         setAudience() { return this; } setIssuedAt() { return this; } setExpirationTime() { return this; }
@@ -76,7 +77,11 @@ test("proxy recusa o antigo endpoint e preserva autorização e rotas de veícul
     const module = { exports: {} };
     const deps = { "next/server": { NextResponse }, jose: { SignJWT }, "../../../../lib/auth/admin": { verificarAdmin: async () => state } };
     vm.runInNewContext(js, { module, exports: module.exports, process: { env }, Buffer, URL, Headers, AbortSignal,
-        require: (name) => deps[name], fetch: async () => { forwarded++; return { status: 200, body: null, headers: new Headers() }; } });
+        require: (name) => deps[name], fetch: async (_destino, init) => {
+            forwarded++;
+            options = init;
+            return { status: 200, body: null, headers: new Headers() };
+        } });
     const request = { method: "POST", headers: new Headers({ origin: "https://site.example.invalid" }), nextUrl: new URL("https://site.example.invalid/api/admin"), arrayBuffer: async () => new ArrayBuffer(0) };
     const call = (path) => module.exports.POST(request, { params: Promise.resolve({ path }) });
     assert.equal((await call(["audit", "login"])).status, 404);
@@ -88,6 +93,18 @@ test("proxy recusa o antigo endpoint e preserva autorização e rotas de veícul
     state = { autorizado: true, usuario: { id: "admin-sintetico", email: "admin@example.invalid" } };
     assert.equal((await call(["veiculos"])).status, 200);
     assert.equal(forwarded, 1);
+
+    request.body = new ReadableStream();
+    request.arrayBuffer = async () => { throw new Error("upload deve usar streaming"); };
+    request.headers.set("x-operacao-id", "11111111-1111-4111-8111-111111111111");
+    request.headers.set("x-foto-id", "22222222-2222-4222-8222-222222222222");
+    request.headers.set("authorization", "credencial-não-confiável");
+    assert.equal((await call(["veiculos", "upload-imagens"])).status, 200);
+    assert.equal(options.body, request.body);
+    assert.equal(options.duplex, "half");
+    assert.equal(options.headers.get("authorization"), "Bearer token-sintetico");
+    assert.equal(options.headers.get("x-operacao-id"), request.headers.get("x-operacao-id"));
+    assert.equal(options.headers.get("x-foto-id"), request.headers.get("x-foto-id"));
 });
 
 test("callback continua trocando código sintético e tratando falha de autenticação", async () => {
