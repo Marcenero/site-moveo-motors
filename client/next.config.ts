@@ -21,6 +21,10 @@ const supabaseOrigin = getOrigin(process.env.NEXT_PUBLIC_SUPABASE_URL);
 const imageStorageOrigin = getOrigin(
     process.env.NEXT_PUBLIC_IMAGE_STORAGE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL
 );
+const storageHostname = imageStorageOrigin ? new URL(imageStorageOrigin).hostname : "";
+const otimizarStorageLocal = process.env.NODE_ENV === "development" &&
+    process.env.MOVEO_LOCAL_IMAGE_OPTIMIZER === "true" &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(storageHostname);
 
 function storageImagePattern(): NonNullable<NonNullable<NextConfig["images"]>["remotePatterns"]> {
     if (!imageStorageOrigin) return [];
@@ -120,7 +124,8 @@ const nextConfig: NextConfig = {
     },
 
     images: {
-        remotePatterns: [
+        ...(otimizarStorageLocal ? { dangerouslyAllowLocalIP: true, maximumRedirects: 0 } : {}),
+        remotePatterns: otimizarStorageLocal ? storageImagePattern() : [
             ...storageImagePattern(),
             {
                 protocol: "https",

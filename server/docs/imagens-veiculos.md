@@ -47,3 +47,17 @@ npm run imagens:reconciliar -w server -- --executar
 - [ ] Simular `remove` vazio ou parcial, credencial inválida, timeout, morte do worker e PUT tardio. Conferir relatório, recuperação, confirmação por caminho e ausência de exclusões com o modo desabilitado.
 
 O streaming reduz o buffer no proxy da aplicação. Uma regra de payload na hospedagem pode bloquear uma foto de 5 MiB antes de chegar ao proxy. O transporte definitivo fica condicionado a uma medição em homologação. Se necessário, avaliar upload direto autenticado ao Express ou uma área privada de entrada no Storage, mantendo validação e otimização no backend.
+
+## Teste de concorrência reproduzível
+
+Crie um PostgreSQL descartável de loopback, com banco exclusivo cujo nome comece por `moveo_integracao_` e com permissão para criar schemas. Execute o build local do backend, passe a URL descartável como `MOVEO_INTEGRATION_DATABASE_URL` e execute `node --test server/tests/integracao-postgres.mjs` na raiz. O teste aplica as migrations SQL em um schema de nome aleatório, grava registros sintéticos, usa dois clientes Prisma, simula as respostas do Storage e remove somente o schema que criou.
+
+## Sequência de publicação e rollback
+
+1. Compare o commit candidato com as referências atualizadas de `develop` e `main`. Identifique mudanças concorrentes e a branch que alimenta a hospedagem antes de preparar a publicação.
+2. Faça backup verificável do PostgreSQL e retenha uma cópia do Storage no mesmo ponto lógico. Registre os identificadores do release anterior e verifique o procedimento de restauração em ambiente isolado.
+3. Valide as variáveis do frontend e do backend, em especial a mesma credencial interna em ambos, os callbacks de Auth, a origem pública do Storage e `LIMPEZA_IMAGENS_AUTOMATICA` desabilitada. Em homologação, confirme upload de uma foto de 5 MiB pelo mesmo ingresso da publicação. Registre status HTTP, serviço que respondeu, duração e limite do plano. Se o ingresso rejeitar a foto, valide outro transporte antes de liberar a administração.
+4. Pause as mutações administrativas e qualquer rotina de exclusão. Aplique as migrations em ordem e confira o status. Publique frontend e backend como um par. O backend novo exige o identificador de operação e o frontend novo usa rotas que faltam no backend anterior. A API pública mantém seu formato.
+5. Valide login, cadastro, edição, venda e imagens da listagem e dos detalhes em homologação. Reabra as mutações depois de confirmar o par e revisar apenas o modo de relatório.
+6. Em rollback, desative a reconciliação e pause as mutações administrativas. Reponha frontend e backend do mesmo release e preserve a migration aditiva. Confirme a compatibilidade com os objetos gerenciados antes de reabrir escritas. Mantenha a administração bloqueada se a versão anterior puder usar a limpeza antiga sobre dados novos. Se houver corrupção, restaure PostgreSQL e Storage de snapshots consistentes e avalie as escritas posteriores ao backup.
+7. Trate a ativação futura da exclusão como mudança separada. Revise os relatórios, valide os cenários concorrentes e ambíguos e faça uma primeira execução limitada no ambiente autorizado.

@@ -21,6 +21,20 @@ type Contexto = {
     params: Promise<{ path: string[] }>;
 };
 
+function origemAutorizada(request: NextRequest) {
+    const origem = request.headers.get("origin");
+    const contextoFetch = request.headers.get("sec-fetch-site");
+    if (!origem || (contextoFetch && contextoFetch !== "same-origin")) return false;
+    if (origem === request.nextUrl.origin) return true;
+
+    try {
+        const publica = new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "");
+        return origem === publica.origin && request.headers.get("host") === publica.host;
+    } catch {
+        return false;
+    }
+}
+
 function rotaPermitida(metodo: string, path: string[]): boolean {
     const caminho = `/${path.join("/")}`;
 
@@ -51,15 +65,11 @@ function rotaPermitida(metodo: string, path: string[]): boolean {
 
 async function encaminhar(request: NextRequest, contexto: Contexto) {
     // Bloqueia chamadas de origens diferentes à aplicação.
-    if (!["GET", "HEAD"].includes(request.method)) {
-        const origem = request.headers.get("origin");
-
-        if (!origem || origem !== request.nextUrl.origin) {
-            return NextResponse.json(
-                { ok: false, erro: "Origem não autorizada." },
-                { status: 403 }
-            );
-        }
+    if (!["GET", "HEAD"].includes(request.method) && !origemAutorizada(request)) {
+        return NextResponse.json(
+            { ok: false, erro: "Origem não autorizada." },
+            { status: 403 }
+        );
     }
 
     const resultado = await verificarAdmin();
