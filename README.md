@@ -40,7 +40,7 @@ Use `client/.env.local` e `server/.env` conforme a tabela. Mantenha os arquivos 
 | Frontend | `NEXT_PUBLIC_SITE_URL` | Origem pública do site, usada nos metadados. |
 | Frontend | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Projeto e chave pública de autenticação. |
 | Frontend | `NEXT_PUBLIC_IMAGE_STORAGE_URL` | Opcional. Origem explícita do Storage público se distinta do Supabase de autenticação. Somente o caminho do bucket público `Imagens` é configurado nessa origem. HTTP é aceito apenas em loopback fora do deploy de produção. |
-| Frontend | `MOVEO_LOCAL_IMAGE_OPTIMIZER` | Opcional. Use `true` em desenvolvimento isolado para testar o otimizador com Storage em loopback. Nesse modo, ele aceita apenas a origem e o caminho configurados para o Storage e bloqueia redirecionamentos. |
+| Frontend | `MOVEO_LOCAL_IMAGE_OPTIMIZER` | Opcional. Use `true` em desenvolvimento isolado para testar o otimizador com Storage em loopback. A lista de origens e caminhos continua restrita ao bucket configurado e à imagem fixa da página inicial, com redirecionamentos bloqueados nesse modo. |
 | Frontend | `NEXT_PUBLIC_GA_MEASUREMENT_ID`, `NEXT_PUBLIC_META_PIXEL_ID` | Opcionais. Identificadores das integrações de análise com consentimento. |
 | Ambos | `ADMIN_EMAILS` | Lista de e-mails permitidos, separada por vírgulas. |
 | Ambos | `INTERNAL_AUTH_SECRET` | Segredo compartilhado exclusivamente entre os servidores. Use 32 bytes aleatórios codificados em Base64. |

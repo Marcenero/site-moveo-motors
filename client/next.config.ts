@@ -125,7 +125,7 @@ const nextConfig: NextConfig = {
 
     images: {
         ...(otimizarStorageLocal ? { dangerouslyAllowLocalIP: true, maximumRedirects: 0 } : {}),
-        remotePatterns: otimizarStorageLocal ? storageImagePattern() : [
+        remotePatterns: [
             ...storageImagePattern(),
             {
                 protocol: "https",
