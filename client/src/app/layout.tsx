@@ -68,7 +68,15 @@ export const metadata: Metadata = {
         images: ["/Moveo-motors2.png"],
     },
 
-    icons: { icon: "/favicon.ico" },
+    icons: {
+        icon: [
+            {
+                url: "/favicon.ico?v=2",
+                type: "image/x-icon",
+            },
+        ],
+        shortcut: "/favicon.ico?v=2",
+    },
 };
 
 export default function RootLayout({
