@@ -1,7 +1,9 @@
 const isProduction = process.env.NODE_ENV === "production";
 
 export function getApiUrl() {
-    const apiUrl = process.env.API_URL?.trim();
+    const apiUrl =
+        process.env.API_URL?.trim() ||
+        process.env.NEXT_PUBLIC_API_URL?.trim();
 
     if (apiUrl) {
         return apiUrl.replace(/\/+$/, "");
@@ -18,7 +20,20 @@ export function getSiteUrl() {
     const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
 
     if (siteUrl) {
-        return siteUrl.replace(/\/+$/, "");
+        try {
+            const url = new URL(siteUrl);
+
+            if (!["http:", "https:"].includes(url.protocol)) {
+                throw new Error("Protocolo inválido.");
+            }
+
+            return siteUrl.replace(/\/+$/, "");
+        } 
+        catch {
+            throw new Error(
+                "NEXT_PUBLIC_SITE_URL deve conter uma URL HTTP ou HTTPS válida."
+            );
+        }
     }
 
     const vercelUrl = 
