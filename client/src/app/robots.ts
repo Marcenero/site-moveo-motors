@@ -1,9 +1,10 @@
 import type { MetadataRoute } from "next";
 
 import { getSiteUrl } from "../lib/env.server";
+import { isPublicDeploy } from "../lib/deploy";
 
 export default function robots(): MetadataRoute.Robots {
-    const isProduction = process.env.VERCEL_ENV === "production";
+    const isProduction = isPublicDeploy();
 
     if (!isProduction) {
         return {
@@ -20,7 +21,7 @@ export default function robots(): MetadataRoute.Robots {
         rules: {
             userAgent: "*",
             allow: "/",
-            disallow: ["/admin/"],
+            disallow: ["/admin$", "/admin/", "/api/admin/", "/auth/"],
         },
         sitemap: `${siteUrl}/sitemap.xml`,
     };

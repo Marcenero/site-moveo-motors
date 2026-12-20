@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
 import { getSiteUrl } from "../lib/env.server";
+import { isPublicDeploy } from "../lib/deploy";
 
 import CookieConsent from "../components/privacidade/CookieConsent";
 
@@ -16,7 +17,7 @@ const geistMono = Geist_Mono({
     subsets: ["latin"],
 });
 
-const isProduction = process.env.VERCEL_ENV === "production";
+const isProduction = isPublicDeploy();
 
 export const metadata: Metadata = {
     metadataBase: new URL(getSiteUrl()),

@@ -4,6 +4,7 @@ import type { Veiculo } from "../types/veiculo";
 import { logError } from "../lib/logger";
 
 import { getApiUrl, getSiteUrl } from "../lib/env.server";
+import { isPublicDeploy } from "../lib/deploy";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,8 @@ function gerarSlug(texto: string) {
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+    if (!isPublicDeploy()) return [];
+
     const siteUrl = getSiteUrl();
     const apiUrl = getApiUrl();
 

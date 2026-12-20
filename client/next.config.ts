@@ -1,38 +1,49 @@
 import type { NextConfig } from "next";
 
-const isProduction = process.env.VERCEL_ENV === "production";
+import { getDeployEnvironment, isLoopback, normalizeHttpUrl } from "./src/lib/deploy";
+import { getPublicApiUrl } from "./src/lib/env.client";
+import { getSiteUrl } from "./src/lib/env.server";
 
-function getOrigin(value: string | undefined) {
-    if (!value) {
-        return null;
+const deploy = getDeployEnvironment();
+const isProduction = deploy === "production";
+
+// Valida as origens públicas durante a inicialização do Next.js, inclusive no build.
+getSiteUrl();
+
+function getOrigin(value: string | undefined, name: string) {
+    if (!value?.trim()) return null;
+
+    const origin = normalizeHttpUrl(value, name, true);
+    const url = new URL(origin);
+
+    if (deploy !== "development" && (url.protocol !== "https:" || isLoopback(url.hostname))) {
+        throw new Error(`${name} deve usar uma origem HTTPS pública.`);
     }
 
-    try {
-        const url = new URL(value);
-        return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password &&
-            !url.hostname.includes("*") ? url.origin : null;
-    } catch {
-        return null;
-    }
+    return origin;
 }
 
-const apiOrigin = getOrigin(process.env.NEXT_PUBLIC_API_URL);
-const supabaseOrigin = getOrigin(process.env.NEXT_PUBLIC_SUPABASE_URL);
+const apiOrigin = getPublicApiUrl();
+const supabaseOrigin = getOrigin(process.env.NEXT_PUBLIC_SUPABASE_URL, "NEXT_PUBLIC_SUPABASE_URL");
 const imageStorageOrigin = getOrigin(
-    process.env.NEXT_PUBLIC_IMAGE_STORAGE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL
+    process.env.NEXT_PUBLIC_IMAGE_STORAGE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL,
+    "NEXT_PUBLIC_IMAGE_STORAGE_URL"
 );
 const storageHostname = imageStorageOrigin ? new URL(imageStorageOrigin).hostname : "";
 const otimizarStorageLocal = process.env.NODE_ENV === "development" &&
     process.env.MOVEO_LOCAL_IMAGE_OPTIMIZER === "true" &&
-    ["localhost", "127.0.0.1", "[::1]"].includes(storageHostname);
+    deploy === "development" && isLoopback(storageHostname);
 
 function storageImagePattern(): NonNullable<NonNullable<NextConfig["images"]>["remotePatterns"]> {
     if (!imageStorageOrigin) return [];
+
     const url = new URL(imageStorageOrigin);
-    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    if (url.protocol !== "https:" && !(url.protocol === "http:" && local && !isProduction)) {
+    const local = isLoopback(url.hostname);
+
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && local && deploy === "development")) {
         return [];
     }
+
     return [{
         protocol: url.protocol === "https:" ? "https" : "http",
         hostname: url.hostname,
@@ -118,6 +129,10 @@ if (!isProduction) {
     });
 }
 
+const noIndexHeader = {
+    key: "X-Robots-Tag", value: "noIndex, nofollow, noarchive"
+};
+
 const nextConfig: NextConfig = {
     experimental: {
         agentUpgrade: "security",
@@ -141,6 +156,9 @@ const nextConfig: NextConfig = {
                 source: "/(.*)",
                 headers: securityHeaders,
             },
+            { source: "/admin/:path*", headers: [noIndexHeader] },
+            { source: "/api/admin/:path*", headers: [noIndexHeader] },
+            { source: "/auth/:path*", headers: [noIndexHeader] },
         ];
     },
 };

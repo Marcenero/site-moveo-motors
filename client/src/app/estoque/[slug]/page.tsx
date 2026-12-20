@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import VehicleDetailsClient from "../../../components/estoque/detalhes/VehicleDetailsClient";
 import type { Veiculo } from "../../../types/veiculo";
 
-import { getPublicApiUrl } from "../../../lib/env.client";
+import { getApiUrl } from "../../../lib/env.server";
 
 type Props = {
     params: Promise<{ slug: string }>;
@@ -20,7 +20,7 @@ function gerarSlug(texto: string) {
 }
 
 async function buscarVeiculoPorId(id: number): Promise<Veiculo | null> {
-    const apiUrl = getPublicApiUrl();
+    const apiUrl = getApiUrl();
 
     const resposta = await fetch(`${apiUrl}/veiculos/${id}`, {
         cache: "no-store",
