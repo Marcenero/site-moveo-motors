@@ -1,13 +1,6 @@
+import { getPublicUrl } from "./deploy";
+
+// Validação feita em client\src\lib\deploy.ts
 export function getPublicApiUrl() {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
-
-    if (apiUrl) {
-        return apiUrl.replace(/\/+$/, "");
-    }
-
-    if (process.env.NODE_ENV !== "production") {
-        return "http://localhost:3001";
-    }
-
-    throw new Error("NEXT_PUBLIC_API_URL não está configurada em produção");
+    return getPublicUrl(process.env.NEXT_PUBLIC_API_URL, "NEXT_PUBLIC_API_URL", "http://localhost:3001");
 }

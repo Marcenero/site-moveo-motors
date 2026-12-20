@@ -6,6 +6,7 @@ import { logError, logInfo } from "./services/logger.js";
 import express, { type Request, type Response, type NextFunction } from "express";
 
 import cors from "cors";
+import { getCorsOrigins } from "./services/corsOrigins.js";
 import helmet from "helmet";
 import multer from "multer";
 import { rateLimit } from "express-rate-limit";
@@ -31,7 +32,7 @@ if (isProduction) {
 }
 
 //CORS
-const origensPermitidas = [process.env.FRONTEND_URL].filter(Boolean) as string[];
+const origensPermitidas = getCorsOrigins(process.env.FRONTEND_URL);
 
 app.use(
     cors({

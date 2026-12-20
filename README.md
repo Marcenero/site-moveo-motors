@@ -34,12 +34,13 @@ Use `client/.env.local` e `server/.env` conforme a tabela. Mantenha os arquivos 
 
 | Local | Variável | Uso |
 | --- | --- | --- |
+| Frontend | `NEXT_PUBLIC_DEPLOY_ENV` | Finalidade do deploy: `development`, `staging` ou `production`. Obrigatória em builds Next.js (`NODE_ENV=production`). |
 | Frontend | `NEXT_PUBLIC_API_URL` | URL pública do backend usada pelo navegador. |
 | Frontend | `API_URL` | URL do backend usada pelo frontend em renderização no servidor. |
 | Frontend | `BACKEND_INTERNAL_URL` | URL do Express para as chamadas administrativas iniciadas no Next.js. |
 | Frontend | `NEXT_PUBLIC_SITE_URL` | Origem pública do site, usada nos metadados. |
 | Frontend | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Projeto e chave pública de autenticação. |
-| Frontend | `NEXT_PUBLIC_IMAGE_STORAGE_URL` | Opcional. Origem explícita do Storage público se distinta do Supabase de autenticação. Somente o caminho do bucket público `Imagens` é configurado nessa origem. HTTP é aceito apenas em loopback fora do deploy de produção. |
+| Frontend | `NEXT_PUBLIC_IMAGE_STORAGE_URL` | Opcional. Origem explícita do Storage público se distinta do Supabase de autenticação. Somente o caminho do bucket público `Imagens` é configurado nessa origem. HTTP é aceito apenas em loopback no desenvolvimento. |
 | Frontend | `MOVEO_LOCAL_IMAGE_OPTIMIZER` | Opcional. Use `true` em desenvolvimento isolado para testar o otimizador com Storage em loopback. A lista de origens e caminhos continua restrita ao bucket configurado e à imagem fixa da página inicial, com redirecionamentos bloqueados nesse modo. |
 | Frontend | `NEXT_PUBLIC_GA_MEASUREMENT_ID`, `NEXT_PUBLIC_META_PIXEL_ID` | Opcionais. Identificadores das integrações de análise com consentimento. |
 | Ambos | `ADMIN_EMAILS` | Lista de e-mails permitidos, separada por vírgulas. |
@@ -47,12 +48,12 @@ Use `client/.env.local` e `server/.env` conforme a tabela. Mantenha os arquivos 
 | Backend | `DATABASE_URL` | Conexão PostgreSQL da aplicação. |
 | Backend | `DIRECT_URL` | Conexão direta PostgreSQL para a configuração Prisma usada pelas migrations. |
 | Backend | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Projeto e credencial privilegiada de Storage. A credencial fica apenas no backend. |
-| Backend | `FRONTEND_URL` | Origem permitida pela política CORS do Express. |
+| Backend | `FRONTEND_URL` | Origem(ns) exata(s) permitida(s) pelo CORS do Express, separadas por vírgulas. HTTPS nos deploys. |
 | Backend | `PORT`, `NODE_ENV` | Porta e modo do processo. |
 | Backend | `LIMPEZA_IMAGENS_AUTOMATICA` | Ausente ou `false` por padrão. O valor `true` permite o modo de execução do reconciliador. |
 | Backend e deploy | `SENTRY_DSN`, `SENTRY_AUTH_TOKEN` | O DSN configura a instrumentação. O token é reservado ao fluxo de publicação de sourcemaps. |
 
-O Next.js também lê `VERCEL_ENV`, `VERCEL_URL` e `VERCEL_BRANCH_URL` quando fornecidas pela hospedagem.
+Consulte a [matriz de ambientes e roteiro de homologação](docs/ambientes-deploy.md). O site não depende de variáveis específicas da Vercel. Configure as variáveis `NEXT_PUBLIC_*` antes de executar o build e mantenha os mesmos valores durante a execução.
 
 ## Operação de imagens
 
