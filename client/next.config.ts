@@ -130,7 +130,7 @@ if (!isProduction) {
 }
 
 const noIndexHeader = {
-    key: "X-Robots-Tag", value: "noIndex, nofollow, noarchive"
+    key: "X-Robots-Tag", value: "noindex, nofollow, noarchive"
 };
 
 const nextConfig: NextConfig = {
