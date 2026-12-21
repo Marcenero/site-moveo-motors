@@ -1,7 +1,7 @@
 "use client";
 
 import { useId } from "react";
-import type { Veiculo } from "../../../types/veiculo";
+import type { VeiculoCatalogo } from "../../../types/veiculo";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -43,7 +43,7 @@ export function extrairMarca(nome: string): string {
     return nome.trim().split(/\s+/)[0];
 }
 
-export function filtrar(veiculos: Veiculo[], f: FilterState): Veiculo[] {
+export function filtrar<T extends VeiculoCatalogo>(veiculos: T[], f:FilterState): T[] {
     return veiculos.filter((v) => {
         const marca = extrairMarca(v.nome);
 
@@ -67,7 +67,7 @@ export function filtrar(veiculos: Veiculo[], f: FilterState): Veiculo[] {
 // ─── Component ────────────────────────────────────────────────────────────────
 
 interface FiltersProps {
-    veiculos: Veiculo[];
+    veiculos: VeiculoCatalogo[];
     valor: FilterState;
     aoMudar: (f: FilterState) => void;
 }

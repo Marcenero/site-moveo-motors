@@ -4,10 +4,10 @@ import { useEffect, useReducer, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { ChevronsRight } from "lucide-react";
-import type { Veiculo } from "../../../types/veiculo";
+import type { VeiculoCatalogo } from "../../../types/veiculo";
 
 type VehicleCardProps = {
-    veiculo: Veiculo;
+    veiculo: VeiculoCatalogo;
 };
 
 const INTERVALO_FOTOS = 2500;
