@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useMemo, useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
 
 import Header from "../../components/layout/Header";
@@ -15,10 +15,11 @@ import Filters, {
     filtrar,
     type FilterState,
 } from "../../components/estoque/listagem/Filters";
-import { Veiculo } from "../../types/veiculo";
+import { VeiculoCatalogo } from "../../types/veiculo";
+import CatalogoIndisponivel from "../../components/estoque/listagem/CatalogoIndisponivel";
 
-import { logError } from "../../lib/logger";
-import { getPublicApiUrl } from "../../lib/env.client";
+import { useCatalogo } from "../../lib/useCatalogo";
+import { estadoExibicao } from "../../lib/catalogo";
 
 type Ordenacao = "recentes" | "preco-asc" | "preco-desc" | "km-asc" | "ano-desc";
 
@@ -31,41 +32,7 @@ const OPCOES_ORDENACAO: Record<Ordenacao, string> = {
 };
 
 export default function EstoquePage() {
-    const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
-    const [carregando, setCarregando] = useState(true);
-
-    useEffect(() => {
-        async function buscarVeiculos() {
-            try {
-                const apiUrl = getPublicApiUrl();
-
-                const resposta = await fetch(`${apiUrl}/veiculos`);
-
-                if (!resposta.ok) {
-                    throw new Error("Erro ao buscar veículos");
-                }
-
-                const dados = await resposta.json();
-
-                const lista = Array.isArray(dados)
-                    ? dados
-                    : Array.isArray(dados.veiculos)
-                      ? dados.veiculos
-                      : [];
-
-                setVeiculos(lista);
-            } catch (error) {
-                logError("inventory_fetch_failed", error, {
-                    component: "inventory",
-                    operation: "buscar_veiculos",
-                });
-            } finally {
-                setCarregando(false);
-            }
-        }
-
-        buscarVeiculos();
-    }, []);
+    const { estado, veiculos, tentarNovamente } = useCatalogo("inventory");
 
     const [filtros, setFiltros] = useState<FilterState>(FILTROS_INICIAIS);
     const [ordenacao, setOrdenacao] = useState<Ordenacao>("recentes");
@@ -117,6 +84,7 @@ export default function EstoquePage() {
             .map(({ veiculo }) => veiculo);
     }, [veiculos, filtros]);
 
+    const exibicao = estadoExibicao(estado, resultados.length);
     const chipsAtivos = useMemo(() => construirChipsAtivos(filtros), [filtros]);
     const removerChip = (chave: keyof FilterState) =>
         setFiltros({ ...filtros, [chave]: FILTROS_INICIAIS[chave] });
@@ -133,18 +101,22 @@ export default function EstoquePage() {
             {/* Page header */}
             <header className="max-w-7xl mx-auto px-6 pt-6 pb-6">
                 <p className="text-xs font-mono uppercase tracking-[0.3em] text-gray-500 mb-2">
-                    {carregando
+                    {exibicao === "carregando"
                         ? "Catálogo - Carregando"
-                        : veiculos.length === 0
-                            ? "Catálogo - Em preparação"
-                            : `Catálogo - Mostrando ${resultados.length} veículos`
+                        : exibicao === "erro"
+                            ? "Catálogo - Indispoível"
+                            : exibicao === "vazio"
+                                ? "Catálogo - Em preparação"
+                                : `Catálogo - Mostrando ${resultados.length} veículos`
                     }
                 </p>
                 <h1 className="text-4xl md:text-5xl font-black tracking-tight">Estoque</h1>
             </header>
 
             <div className="max-w-7xl mx-auto px-6 pb-16">
-                {!carregando && veiculos.length === 0 ? (
+                {exibicao === "erro" ? (
+                    <CatalogoIndisponivel aoTentarNovamente={tentarNovamente} />
+                ) : exibicao === "vazio" ? (
                     <EstoqueEmBreve />
                 ) : (
                     <div className="grid grid-cols-1 lg:grid-cols-[280px_1fr] gap-8">
@@ -223,7 +195,7 @@ export default function EstoquePage() {
                             </div>
 
                             {/* Grid / empty state */}
-                            {carregando ? (
+                            {exibicao === "carregando" ? (
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                                     <VehicleCardSkeleton />
                                     <VehicleCardSkeleton />
@@ -232,7 +204,7 @@ export default function EstoquePage() {
                                     <VehicleCardSkeleton />
                                     <VehicleCardSkeleton />
                                 </div>
-                            ) : resultados.length === 0 ? (
+                            ) : exibicao === "sem-resultados" ? (
                                 <EstadoVazio
                                     aoLimpar={() => setFiltros(FILTROS_INICIAIS)}
                                     sugestoes={sugestoes}
@@ -345,7 +317,7 @@ function construirChipsAtivos(f: FilterState): Array<{ chave: keyof FilterState;
 }
 
 //Determinação de sugestões
-function pontuarVeiculo(veiculo: Veiculo, filtros: FilterState) {
+function pontuarVeiculo(veiculo: VeiculoCatalogo, filtros: FilterState) {
     let pontos = 0;
 
     //Busca livre
@@ -467,7 +439,7 @@ function pontuarVeiculo(veiculo: Veiculo, filtros: FilterState) {
 }
 
 //Estado vazio
-function EstadoVazio({ aoLimpar, sugestoes }: { aoLimpar: () => void; sugestoes: Veiculo[] }) {
+function EstadoVazio({ aoLimpar, sugestoes }: { aoLimpar: () => void; sugestoes: VeiculoCatalogo[] }) {
     return (
         <div>
             <div className="mb-6">

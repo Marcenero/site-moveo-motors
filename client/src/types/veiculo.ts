@@ -24,3 +24,8 @@ export type Veiculo = {
     vendido: boolean;
     data_venda: string | null;
 };
+
+// Campos efetivamente consumidos pelo catálogo público.
+export type VeiculoCatalogo = Pick<Veiculo,
+    "id" | "nome" | "ano" | "preco" | "km" | "combustivel" | "imagens" | "cambio" | "estado_ipva"
+>;

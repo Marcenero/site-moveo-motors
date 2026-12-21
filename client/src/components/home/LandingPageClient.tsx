@@ -9,13 +9,13 @@ import { useRouter } from "next/navigation";
 import Header from "../layout/Header";
 import Footer from "../layout/Footer";
 import VehicleCard from "../estoque/listagem/VehicleCard";
-import type { Veiculo } from "../../types/veiculo";
+import CatalogoIndisponivel from "../estoque/listagem/CatalogoIndisponivel";
 import { ArrowRight, MessageCircle, ShieldCheck, Zap, CalendarDays, Navigation } from "lucide-react";
 import { IconPhone, IconMapPin, IconClock } from "@tabler/icons-react";
 import { FaWhatsapp } from "react-icons/fa";
 
-import { logError } from "../../lib/logger";
-import { getPublicApiUrl } from "../../lib/env.client";
+import { useCatalogo } from "../../lib/useCatalogo";
+import { estadoExibicao } from "../../lib/catalogo";
 
 function VehicleCardSkeleton() {
     return (
@@ -79,8 +79,10 @@ const DADOS_LOJA = {
 export default function LandingPage() {
     const router = useRouter();
 
-    const [veiculosRecentes, setVeiculosRecentes] = useState<Veiculo[]>([]);
-    const [carregandoRecentes, setCarregandoRecentes] = useState(true);
+    const { estado, veiculos, tentarNovamente } = useCatalogo("home");
+    const exibicao = estadoExibicao(estado);
+    const veiculosRecentes = [...veiculos].sort((a, b) => b.id - a.id).slice(0, 3);
+
     const [mostrarWhatsapp, setMostrarWhatsapp] = useState(false);
 
     const mapsUrl = DADOS_LOJA.endereco.trim()
@@ -96,43 +98,6 @@ export default function LandingPage() {
             "Olá! Gostaria de agendar uma visita e um test-drive na Moveo Motors."
         )}`
         : null;
-
-    useEffect(() => {
-        async function buscarVeiculosRecentes() {
-            try {
-                const apiUrl = getPublicApiUrl();
-
-                const resposta = await fetch(`${apiUrl}/veiculos`);
-
-                if (!resposta.ok) {
-                    throw new Error("Erro ao buscar veículos");
-                }
-
-                const dados = await resposta.json();
-
-                const lista: Veiculo[] = Array.isArray(dados)
-                    ? dados
-                    : Array.isArray(dados.veiculos)
-                      ? dados.veiculos
-                      : [];
-
-                const destaques = [...lista].sort((a, b) => b.id - a.id).slice(0, 3);
-
-                setVeiculosRecentes(destaques);
-            } catch (error) {
-                logError("featured_vehicles_fetch_failed", error, {
-                    component: "home",
-                    operation: "buscar_veiculos_destaque",
-                });
-
-                setVeiculosRecentes([]);
-            } finally {
-                setCarregandoRecentes(false);
-            }
-        }
-
-        buscarVeiculosRecentes();
-    }, []);
 
     useEffect(() => {
         const verificarScroll = () => {
@@ -235,16 +200,17 @@ export default function LandingPage() {
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-10 mt-10">
-                        {carregandoRecentes ? (
+                        {exibicao === "carregando" ? (
                             <>
                                 <VehicleCardSkeleton />
                                 <VehicleCardSkeleton />
                                 <VehicleCardSkeleton />
                             </>
-                        ) : veiculosRecentes.length === 0 ? (
-                            <p className="text-sm text-gray-500">
-                                Estamos atualizando nossos destaques. Veja todos os veículos
-                                disponíveis no estoque.
+                        ) : exibicao === "erro" ? (
+                            <CatalogoIndisponivel aoTentarNovamente={tentarNovamente} destaques />
+                        ) : exibicao === "vazio" ? (
+                            <p className="col-span-full text-sm text-gray-500" role="status">
+                                Ainda não há veículos disponíveis para destaque. Volte em breve.
                             </p>
                         ) : (
                             veiculosRecentes.map((veiculo) => (
