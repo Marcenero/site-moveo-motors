@@ -28,3 +28,15 @@ body {
 html {
     scroll-behavior: smooth;
 }
+
+/* Evita conflito entre a rolagem nativa e o Lenis. */
+html.lenis {
+    scroll-behavior: auto;
+}
+
+/* Respeita as preferências de acessibilidade. */
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+}
