@@ -65,10 +65,12 @@ export default function SmoothScroll() {
 
         const lenis = new Lenis({
             autoRaf: true,
-            lerp: 0.12,
+            lerp: 0.10,
             smoothWheel: true,
             syncTouch: false,
-            anchors: true,
+            anchors: {
+                lerp: 0.04,
+            },
             allowNestedScroll: true,
             respectReducedMotion: true,
             stopInertiaOnNavigate: true,

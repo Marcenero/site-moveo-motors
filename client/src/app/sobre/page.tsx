@@ -1,268 +1,253 @@
-"use client";
+import type { Metadata } from "next";
+import Link from "next/link";
+import {
+    ArrowDown,
+    ArrowRight,
+    Check,
+    ShieldCheck,
+    Handshake,
+    SearchCheck,
+} from "lucide-react";
 
 import Header from "../../components/layout/Header";
 import Footer from "../../components/layout/Footer";
-import { useEffect, useState } from "react";
-import { FiMail } from "react-icons/fi";
-import { IconPhone, IconClock, IconMapPin } from "@tabler/icons-react";
-import { FaWhatsapp, FaInstagram, FaFacebookF } from "react-icons/fa";
+import CanaisAtendimento from "./CanaisAtendimento";
 
-const LOCATION_HIGHLIGHT_EVENT = "moveo:highlight-location";
+export const metadata: Metadata = {
+    title: "Sobre Nós — versão alternativa",
 
-const autoDealerJsonLd = {
-    "@context": "https://schema.org",
-    "@type": "AutoDealer",
+    description:
+        "Conheça a Moveo Motors e nossos canais de atendimento.",
 
-    "@id": "https://moveomotors.com.br/#autodealer",
-
-    name: "Moveo Motors",
-
-    description: "Revenda de veículos seminovos com procedência e garantia em Osasco, SP.",
-
-    url: "https://moveomotors.com.br",
-
-    image: "https://moveomotors.com.br/og.png",
-
-    telephone: "",
-
-    address: {
-        "@type": "PostalAddress",
-        streetAddress: "",
-        addressLocality: "Osasco",
-        addressRegion: "SP",
-        postalCode: "",
-        addressCountry: "BR",
+    robots: {
+        index: false,
+        follow: false,
+        googleBot: {
+            index: false,
+            follow: false,
+        },
     },
-
-    openingHoursSpecification: [], //Vazio por enquanto
-
-    sameAs: [
-        "https://www.instagram.com/moveomotors",
-        //Facebook
-    ],
-
-    geo: {
-        "@type": "GeoCoordinates",
-        latitude: -46.0,
-        longitude: -23.0,
-    },
-
-    currenciesAccepted: "BRL",
 };
 
+const valores = [
+    {
+        titulo: "Procedência",
+        descricao:
+            "Priorizamos a procedência dos veículos que selecionamos para o estoque.",
+        Icone: SearchCheck,
+    },
+    {
+        titulo: "Qualidade",
+        descricao:
+            "Selecionamos nossos seminovos com atenção à qualidade e à segurança.",
+        Icone: ShieldCheck,
+    },
+    {
+        titulo: "Transparência",
+        descricao:
+            "Valorizamos uma negociação clara e um atendimento próximo, do início à escolha.",
+        Icone: Handshake,
+    },
+];
+
+const primaryAction =
+    "inline-flex min-h-13 items-center justify-center gap-3 rounded-lg bg-[#D9A300] px-6 py-3.5 text-sm font-bold text-[#171717] transition-colors hover:bg-[#efba22] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D9A300] motion-reduce:transition-none";
+
 export default function SobrePage() {
-    const [destacarLocalizacao, setDestacarLocalizacao] = useState(false);
-
-    useEffect(() => {
-        let timer: ReturnType<typeof setTimeout>;
-
-        const destacar = () => {
-            setDestacarLocalizacao(true);
-
-            clearTimeout(timer);
-
-            timer = setTimeout(() => {
-                setDestacarLocalizacao(false);
-            }, 2000);
-        };
-
-        //Caso tenha vindo de outra página
-        if (window.location.hash === "#localizacao") {
-            destacar();
-        }
-
-        //Caso já esteja na página /sobre
-        window.addEventListener(LOCATION_HIGHLIGHT_EVENT, destacar);
-
-        return () => {
-            window.removeEventListener(LOCATION_HIGHLIGHT_EVENT, destacar);
-            clearTimeout(timer);
-        };
-    }, []);
-
     return (
-        <>
-            <script
-                type="application/ld+json"
-                dangerouslySetInnerHTML={{
-                    __html: JSON.stringify(autoDealerJsonLd).replace(/</g, "\\u003c"),
-                }}
-            />
+        <div className="min-h-screen bg-[#f7f7f7] pt-20 font-sans text-[#171717] selection:bg-[#D9A300] selection:text-black">
+            <Header />
 
-            <div className="min-h-screen bg-gray-100 font-sans text-black selection:bg-[#D9A300] selection:text-white pt-20">
-                <Header />
+            <main>
+                {/* Apresentação */}
+                <section className="relative isolate overflow-hidden bg-[#101010] text-white">
+                    {/* Placeholder temporário para a fotografia da loja */}
+                    <div
+                        aria-hidden="true"
+                        className="absolute inset-0 bg-[#292929]"
+                    />
 
-                <div className="flex bg-gray-300 min-h-width h-[350px]"></div>
+                    {/* Degradê sobre o fundo */}
+                    <div
+                        aria-hidden="true"
+                        className="absolute inset-0 bg-gradient-to-r from-black/95 via-black/80 to-black/25 max-md:bg-black/65"
+                    />
 
-                <div className="relative z-10 mx-auto mt-20 max-2-7xl px-6">
-                    <div className="relative overflow-hidden rounded-3xl bg-[#f7f4ee] shadow-xl border border-[#d9a300]/20">
-                        <div className="absolute -right-20 -top-20 h-64 w-64 rounded-full bg-[#D9A300]/10 blur-3xl" />
+                    <div className="relative mx-auto flex min-h-[560px] max-w-7xl flex-col justify-center px-6 py-20 sm:px-10 lg:min-h-[620px] lg:px-16">
+                        <h1 className="max-w-2xl text-balance text-4xl font-bold leading-[1.08] tracking-[-0.035em] sm:text-5xl lg:text-7xl">
+                            Seu próximo carro começa com{" "}
+                            <span className="text-[#D9A300]">
+                                confiança.
+                            </span>
+                        </h1>
 
-                        <div className="relative grid gap-10 p-8 md:p-12 lg:grid-cols-[1fr_0.85fr] lg:items-center lg:p-16">
-                            {/* Texto principal */}
-                            <div>
-                                <span className="inline-flex rounded-full border border-[#d9a300]/30 bg-[#d9a300]/10 px-4 py-2 text-xs font-black uppercase tracking-[0.2em] text-[#b88900]">
-                                    Sobre a Moveo Motors
-                                </span>
+                        <p className="mt-6 max-w-lg text-lg leading-relaxed text-white/85">
+                            Conheça a Moveo Motors e nosso compromisso
+                            com uma compra simples, segura e transparente.
+                        </p>
 
-                                <h2 className="mt-6 max-w-2xl text-3xl font-black leading-tight text-[#171717] md:text-4xl lg:text-5xl">
-                                    Mais do que vender carros,
-                                    <span className="text-[#d9a300]">
-                                        {" "}
-                                        criamos relações de confiança.
-                                    </span>
-                                </h2>
-
-                                <p className="mt-6 max-w-3xl text-base leading-relaxed text-[#5f5f5f] md:text-lg">
-                                    Na Moveo Motors, acreditamos que a compra de um veículo é um
-                                    marco na vida de nossos clientes. Por isso, cada veículo do
-                                    nosso estoque é selecionado criteriosamente, priorizando
-                                    qualidade, procedência e segurança em cada negociação.
-                                </p>
-
-                                <div className="mt-8 h-1 w-20 rounded-full bg-[#d9a300]" />
-                            </div>
-
-                            {/* Missão */}
-                            <div className="rounded-2xl border border-[#d9a300]/20 bg-[#fffdf8] p-6 shadow-sm md:p-8">
-                                <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#d9a300]">
-                                    Nossa missão
-                                </p>
-
-                                <p className="mt-4 text-xl font-semibold leading-relaxed text-[#171717] md:text-2xl">
-                                    Tornar a compra do seu próximo veículo uma experiência simples,
-                                    segura e transparente.
-                                </p>
-
-                                <p className="mt-4 text-sm leading-relaxed text-[#6b6b6b] md:text-base">
-                                    Nosso atendimento é próximo e humano, buscando entender suas
-                                    necessidades para ajudar você a fazer uma escolha com confiança
-                                    e tranquilidade.
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div className="max-w-7xl mx-auto px-6 mt-20">
-                    <div className="border-t border-gray-200 pt-16 text-center mb-16">
-                        <h2 className="text-black text-5xl font-black uppercase italic tracking-tighter">
-                            Canais de atendimento
-                        </h2>
-                        <div className="h-2 w-24 bg-[#D9A300] mx-auto mt-4 rounded-full"></div>
-                    </div>
-                </div>
-
-                <p className="text-gray-500 text-base text-center leading-relaxed px-6 sm:px-10 md:px-16">
-                    Você pode escolher como deseja entrar em contato conosco logo abaixo.
-                </p>
-
-                <div className=" grid grid-cols-1 md:grid-cols-2 max-w-5xl mx-auto gap-6 pt-15 px-4 mb-24">
-                    <div className="flex items-center gap-4 bg-white rounded-2xl p-3 shadow-md border-2 border-[#D9A300]">
-                        <div className="w-14 h-14 bg-[#D9A300] rounded-xl flex items-center justify-center shrink-0">
-                            <IconPhone size={30} />
-                        </div>
-
-                        <div className="flex flex-col justify-center">
-                            <p className="text-sm text-gray-500">Telefone</p>
-                            <p className="text-base font-semibold text-black">Em breve</p>
-                        </div>
-                    </div>
-
-                    <div className="flex items-center gap-4 bg-white rounded-2xl p-3 shadow-md border-2 border-[#D9A300]">
-                        <div className="w-14 h-14 bg-[#D9A300] rounded-xl flex items-center justify-center shrink-0">
-                            <IconClock size={30} />
-                        </div>
-
-                        <div className="flex flex-col justify-center">
-                            <p className="text-sm text-gray-500">Horário de funcionamento</p>
-                            <p className="text-base font-semibold text-black">Em breve</p>
-                        </div>
-                    </div>
-
-                    <div className="flex items-center gap-4 bg-white rounded-2xl p-3 shadow-md border-2 border-[#D9A300]">
-                        <div className="w-14 h-14 bg-[#D9A300] rounded-xl flex items-center justify-center shrink-0">
-                            <FiMail size={30} />
-                        </div>
-
-                        <div className="flex flex-col justify-center">
-                            <p className="text-sm text-gray-500">Email</p>
-                            <p className="text-base font-semibold text-black">
-                                moveomotors@gmail.com
-                            </p>
-                        </div>
-                    </div>
-
-                    <a
-                        /* href="https://wa.me/5511NUMERO" */
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="group flex items-center gap-4 bg-white rounded-2xl p-3 shadow-md border-2 border-[#D9A300] cursor-pointer"
-                    >
-                        <div className="w-14 h-14 bg-[#D9A300] rounded-xl flex items-center justify-center shrink-0 group-hover:bg-green-400 transition-colors duration-300">
-                            <FaWhatsapp
-                                size={30}
-                                className="text-black group-hover:text-white transition-colors duration-300"
-                            />
-                        </div>
-
-                        <div className="flex flex-col justify-center">
-                            <p className="text-sm text-gray-500">Whatsapp</p>
-                            <p className="text-base font-semibold text-black">
-                                Clique aqui para entrar em contato
-                            </p>
-                        </div>
-                    </a>
-
-                    <div className="flex items-center gap-4 bg-white rounded-2xl p-3 shadow-md border-2 border-[#D9A300]">
-                        <div className="flex flex-row justify-center gap-3">
-                            <div className="w-14 h-14 bg-[#D9A300] rounded-xl flex items-center justify-center shrink-0 hover:bg-blue-400 hover:text-white transition-colors duration-300">
-                                <FaFacebookF size={30} />
-                            </div>
-                            <a
-                                href="https://www.instagram.com/moveomotors"
-                                className="w-14 h-14 bg-[#D9A300] rounded-xl flex items-center justify-center shrink-0 hover:bg-pink-500 hover:text-white transition-colors duration-300"
+                        <div className="mt-9 flex flex-wrap gap-4">
+                            <Link
+                                href="#contato"
+                                scroll={false}
+                                className={primaryAction}
                             >
-                                <FaInstagram size={30} />
-                            </a>
-                        </div>
+                                Fale conosco
 
-                        <div className="flex flex-col justify-center">
-                            <p className="text-sm text-gray-500">
-                                Cheque nossas redes sociais (clique nos ícones)
-                            </p>
-                            <p className="text-base font-semibold">Facebook e Instagram</p>
+                                <ArrowDown
+                                    size={17}
+                                    aria-hidden="true"
+                                />
+                            </Link>
                         </div>
                     </div>
+                </section>
 
-                    <a
-                        //href="https://share.google/hpbbcHh7iOsKFGfOx"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={`group scroll-mt-80 rounded-2xl transition-all duration-500 ${
-                            destacarLocalizacao
-                                ? "scale-[1.03] ring-4 ring-[#d9a300]/40 shadow-2xl"
-                                : "scale-100 ring-0"
-                        }`}
-                        id="localizacao"
-                    >
-                        <div className="flex items-center gap-4 bg-white rounded-2xl p-3 shadow-md border-2 border-[#D9A300]">
-                            <div className="w-14 h-14 bg-[#D9A300] rounded-xl flex items-center justify-center shrink-0 transition-colors duration-300 ease-in-out group-hover:bg-black group-hover:text-[#d9a300]">
-                                <IconMapPin size={30} />
-                            </div>
+                {/* Sobre a empresa e missão */}
+                <section
+                    aria-labelledby="sobre-titulo"
+                    className="mx-auto max-w-7xl px-6 py-20 sm:px-10 lg:px-16 lg:py-28"
+                >
+                    <div className="grid gap-12 lg:grid-cols-[1.15fr_0.85fr] lg:gap-20">
+                        <div>
+                            <h2
+                                id="sobre-titulo"
+                                className="max-w-2xl text-balance text-3xl font-bold leading-tight tracking-[-0.03em] sm:text-5xl"
+                            >
+                                Mais do que vender carros,
+                                construímos relações.
+                            </h2>
 
-                            <div className="flex flex-col justify-center">
-                                <p className="text-sm text-gray-500">
-                                    Localização (Clique aqui para descobrir como chegar lá)
-                                </p>
-                                <p className="text-base font-semibold text-black">Em breve</p>
-                            </div>
+                            <div
+                                className="mt-6 h-1 w-16 bg-[#D9A300]"
+                                aria-hidden="true"
+                            />
+
+                            <p className="mt-7 max-w-prose text-lg leading-relaxed text-[#555]">
+                                Na Moveo Motors, acreditamos que a compra
+                                de um veículo é um marco na vida de nossos
+                                clientes. Por isso, cada veículo do nosso
+                                estoque é selecionado criteriosamente,
+                                priorizando qualidade, procedência e
+                                segurança em cada negociação.
+                            </p>
                         </div>
-                    </a>
-                </div>
 
-                <Footer />
-            </div>
-        </>
+                        <div className="rounded-2xl bg-[#eeeae1] p-7 sm:p-10">
+                            <h3 className="text-sm font-bold text-[#755700]">
+                                Nossa missão
+                            </h3>
+
+                            <p className="mt-4 text-2xl font-semibold leading-snug tracking-tight">
+                                Tornar a compra do seu próximo veículo
+                                uma experiência simples, segura e
+                                transparente.
+                            </p>
+
+                            <p className="mt-5 leading-relaxed text-[#555]">
+                                Nosso atendimento é próximo e humano,
+                                buscando entender suas necessidades
+                                para ajudar você a escolher com
+                                confiança e tranquilidade.
+                            </p>
+                        </div>
+                    </div>
+                </section>
+
+                {/* Valores da empresa */}
+                <section
+                    aria-labelledby="valores-titulo"
+                    className="bg-[#151515] text-white"
+                >
+                    <div className="mx-auto grid max-w-7xl gap-12 px-6 py-20 sm:px-10 lg:grid-cols-[1fr_1.15fr] lg:gap-24 lg:px-16 lg:py-24">
+                        <div>
+                            <h2
+                                id="valores-titulo"
+                                className="text-balance text-3xl font-bold leading-tight tracking-[-0.03em] sm:text-5xl"
+                            >
+                                O que guia nossas escolhas.
+                            </h2>
+
+                            <p className="mt-5 max-w-md text-lg leading-relaxed text-white/75">
+                                O nosso compromisso começa na seleção
+                                dos veículos e continua no atendimento.
+                            </p>
+                        </div>
+
+                        <ul className="divide-y divide-white/15 border-y border-white/15">
+                            {valores.map(
+                                ({ titulo, descricao, Icone }) => (
+                                    <li
+                                        key={titulo}
+                                        className="flex gap-5 py-6"
+                                    >
+                                        <Icone
+                                            size={29}
+                                            className="mt-1 shrink-0 text-[#D9A300]"
+                                            aria-hidden="true"
+                                        />
+
+                                        <div>
+                                            <h3 className="text-xl font-semibold">
+                                                {titulo}
+                                            </h3>
+
+                                            <p className="mt-2 leading-relaxed text-white/75">
+                                                {descricao}
+                                            </p>
+                                        </div>
+                                    </li>
+                                )
+                            )}
+                        </ul>
+                    </div>
+                </section>
+
+                {/* Redirecionamento para o estoque */}
+                <section
+                    aria-labelledby="estoque-titulo"
+                    className="border-b border-[#dedbd3] bg-[#ece9e1]"
+                >
+                    <div className="mx-auto flex max-w-7xl flex-col items-start gap-8 px-6 py-14 sm:px-10 md:flex-row md:items-center md:justify-between lg:px-16">
+                        <div>
+                            <h2
+                                id="estoque-titulo"
+                                className="text-balance text-3xl font-bold tracking-[-0.03em] sm:text-4xl"
+                            >
+                                Encontre o carro certo para você.
+                            </h2>
+
+                            <p className="mt-3 flex items-center gap-2 text-[#555]">
+                                <Check
+                                    size={19}
+                                    className="shrink-0 text-[#755700]"
+                                    aria-hidden="true"
+                                />
+
+                                Explore os veículos disponíveis
+                                em nosso estoque.
+                            </p>
+                        </div>
+
+                        <Link
+                            href="/estoque"
+                            className={primaryAction + " shrink-0"}
+                        >
+                            Conhecer o estoque
+
+                            <ArrowRight
+                                size={18}
+                                aria-hidden="true"
+                            />
+                        </Link>
+                    </div>
+                </section>
+
+                {/* Canais de atendimento */}
+                <CanaisAtendimento />
+            </main>
+
+            <Footer />
+        </div>
     );
 }
