@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+
+import "lenis/dist/lenis.css";
+import "overlayscrollbars/overlayscrollbars.css";
 import "./globals.css";
 
 import { getSiteUrl } from "../lib/env.server";
 import { isPublicDeploy } from "../lib/deploy";
+import SmoothScroll from "../components/layout/SmoothScroll";
 
 import CookieConsent from "../components/privacidade/CookieConsent";
 
@@ -86,8 +90,12 @@ export default function RootLayout({
     children: React.ReactNode;
 }>) {
     return (
-        <html lang="pt-BR">
-            <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
+        <html lang="pt-BR" data-scroll-behavior="smooth">
+            <body
+                className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+            >
+                <SmoothScroll />
+
                 {children}
 
                 <CookieConsent />
