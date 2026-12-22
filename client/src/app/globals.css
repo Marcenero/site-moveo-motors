@@ -1,8 +1,13 @@
+
 @import "tailwindcss";
 
 :root {
     --background: #f7f7f7;
     --foreground: #171717;
+
+    --scrollbar-thumb: #d9a300;
+    --scrollbar-track: transparent;
+    --scrollbar-hover: #c89200;
 }
 
 @theme inline {
@@ -25,8 +30,11 @@ body {
     font-family: Arial, Helvetica, sans-serif;
 }
 
+/* Rolagem suave e personalização da scrollbar. */
 html {
     scroll-behavior: smooth;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 /* Evita conflito entre a rolagem nativa e o Lenis. */
@@ -34,9 +42,84 @@ html.lenis {
     scroll-behavior: auto;
 }
 
+/* Personalização da scrollbar em navegadores compatíveis. */
+@supports selector(::-webkit-scrollbar) {
+    html {
+        scrollbar-width: auto;
+        scrollbar-color: auto;
+    }
+
+    html::-webkit-scrollbar {
+        width: 12px;
+        height: 12px;
+        background: transparent;
+    }
+
+    html::-webkit-scrollbar-track {
+        background: var(--scrollbar-track);
+    }
+
+    html::-webkit-scrollbar-thumb {
+        background-color: var(--scrollbar-thumb);
+        border: 2px solid transparent;
+        border-radius: 20px;
+        background-clip: padding-box;
+    }
+
+    html::-webkit-scrollbar-thumb:hover {
+        background-color: var(--scrollbar-hover);
+        border: 0 solid transparent;
+        background-clip: padding-box;
+    }
+
+    html::-webkit-scrollbar-corner {
+        background: transparent;
+    }
+}
+
 /* Respeita as preferências de acessibilidade. */
 @media (prefers-reduced-motion: reduce) {
     html {
         scroll-behavior: auto;
     }
+}
+
+/* Preserva a legibilidade em modos de alto contraste. */
+@media (forced-colors: active) {
+    html {
+        scrollbar-color: auto;
+        scrollbar-width: auto;
+    }
+
+    html::-webkit-scrollbar-track {
+        background: Canvas;
+    }
+
+    html::-webkit-scrollbar-thumb {
+        background: CanvasText;
+        border-color: Canvas;
+    }
+}
+
+/* Scrollbar flutuante da Moveo Motors */
+.os-theme-moveo {
+    --os-size: 16px;
+
+    --os-padding-perpendicular: 2px;
+    --os-padding-axis: 4px;
+
+    --os-track-bg: transparent;
+    --os-track-bg-hover: transparent;
+    --os-track-bg-active: transparent;
+
+    --os-handle-bg: var(--scrollbar-thumb);
+    --os-handle-bg-hover: var(--scrollbar-hover);
+    --os-handle-bg-active: var(--scrollbar-hover);
+
+    --os-handle-border-radius: 20px;
+    --os-handle-perpendicular-size: 8px;
+    --os-handle-perpendicular-size-hover: 12px;
+    --os-handle-perpendicular-size-active: 12px;
+
+    --os-handle-min-size: 40px;
 }

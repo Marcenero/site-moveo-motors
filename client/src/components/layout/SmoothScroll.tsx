@@ -1,8 +1,10 @@
+
 "use client";
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 import Lenis from "lenis";
+import { OverlayScrollbars } from "overlayscrollbars";
 
 const PUBLIC_ROUTES = [
     "/estoque",
@@ -26,6 +28,41 @@ export default function SmoothScroll() {
 
         if (!isPublicPage) return;
 
+        // Preserva a scrollbar nativa em dispositivos móveis
+        // e em ambientes de alto contraste.
+        const canUseOverlay = window.matchMedia(
+            "(hover: hover) and (pointer: fine) and (forced-colors: none)"
+        ).matches;
+
+        const overlay = canUseOverlay
+            ? OverlayScrollbars(
+                  {
+                      target: document.body,
+                      cancel: {
+                          body: null,
+                      },
+                  },
+                  {
+                      scrollbars: {
+                          theme: "os-theme-moveo",
+                          autoHide: "never",
+                          dragScroll: true,
+                      },
+                  }
+              )
+            : null;
+
+        // Preserva a rolagem do documento utilizada pelo Lenis
+        // e pela navbar retrátil.
+        if (
+            overlay &&
+            OverlayScrollbars.valid(overlay) &&
+            overlay.elements().scrollOffsetElement !==
+                document.scrollingElement
+        ) {
+            overlay.destroy();
+        }
+
         const lenis = new Lenis({
             autoRaf: true,
             lerp: 0.12,
@@ -39,6 +76,10 @@ export default function SmoothScroll() {
 
         return () => {
             lenis.destroy();
+
+            if (overlay && OverlayScrollbars.valid(overlay)) {
+                overlay.destroy();
+            }
         };
     }, [pathname]);
 

@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import "./globals.css";
 
 import "lenis/dist/lenis.css";
+import "overlayscrollbars/overlayscrollbars.css";
+import "./globals.css";
 
 import { getSiteUrl } from "../lib/env.server";
 import { isPublicDeploy } from "../lib/deploy";
