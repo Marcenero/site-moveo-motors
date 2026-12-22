@@ -200,7 +200,7 @@ export default function CanaisAtendimento() {
             icone: <FaInstagram size={23} />,
 
             hover:
-                "group-hover:bg-[#a92b66] group-hover:text-white",
+                "group-hover:bg-[#e65b98] group-hover:text-white",
         },
         {
             titulo: "Facebook",

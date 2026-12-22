@@ -53,7 +53,7 @@ const valores = [
 const primaryAction =
     "inline-flex min-h-13 items-center justify-center gap-3 rounded-lg bg-[#D9A300] px-6 py-3.5 text-sm font-bold text-[#171717] transition-colors hover:bg-[#efba22] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D9A300] motion-reduce:transition-none";
 
-export default function SobreV2Page() {
+export default function SobrePage() {
     return (
         <div className="min-h-screen bg-[#f7f7f7] pt-20 font-sans text-[#171717] selection:bg-[#D9A300] selection:text-black">
             <Header />
