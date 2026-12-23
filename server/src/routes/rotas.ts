@@ -11,8 +11,15 @@ import { registrarAuditoria } from "../services/audit.js";
 import { criarVeiculoNaTransacao } from "../services/criarVeiculo.js";
 import { BUCKET_IMAGENS } from "../services/caminhosImagens.js";
 import {
-    abrirOperacao, associarUploads, bloquearVeiculo, CARENCIA_LIMPEZA, concluirUpload,
-    confirmarOperacao, ErroOperacaoVeiculo, exigirOperacaoAtiva, registrarImagensDesvinculadas,
+    abrirOperacao,
+    associarUploads,
+    bloquearVeiculo,
+    CARENCIA_LIMPEZA,
+    concluirUpload,
+    confirmarOperacao,
+    ErroOperacaoVeiculo,
+    exigirOperacaoAtiva,
+    registrarImagensDesvinculadas,
     reservarUpload,
 } from "../services/operacoesVeiculo.js";
 import { capturarErro } from "../services/monitoring.js";
@@ -22,7 +29,8 @@ import sharp, { type Metadata } from "sharp";
 
 import { exigirAdmin } from "../middlewares/exigirAdmin.js";
 import { receberUmaImagem } from "../middlewares/uploadImagens.js";
-import { rateLimit } from "express-rate-limit";
+
+import { criarLimiteUpload } from "../middlewares/limitesRequisicao.js";
 
 import { FORMATOS_IMAGEM } from "../schemas/limitesImagens.js";
 import { abrirOperacaoSchema, uuidOperacao } from "../schemas/operacaoVeiculo.js";
@@ -49,7 +57,8 @@ const storageBase = storageImagens.getPublicUrl("").data.publicUrl;
 
 function lerUuid(valor: unknown) {
     const resultado = uuidOperacao.safeParse(valor);
-    if (!resultado.success) throw new ErroOperacaoVeiculo("Identificador de operação ou fotografia inválido.", 400);
+    if (!resultado.success)
+        throw new ErroOperacaoVeiculo("Identificador de operação ou fotografia inválido.", 400);
     return resultado.data;
 }
 
@@ -114,7 +123,10 @@ async function validarImagem(arquivo: Express.Multer.File) {
             limitInputPixels: MAX_IMAGE_PIXELS,
         }).metadata();
     } catch {
-        throw new ErroOperacaoVeiculo("A imagem está corrompida ou possui dimensões inválidas.", 400);
+        throw new ErroOperacaoVeiculo(
+            "A imagem está corrompida ou possui dimensões inválidas.",
+            400
+        );
     }
 
     const { width, height, format } = metadata;
@@ -124,12 +136,16 @@ async function validarImagem(arquivo: Express.Multer.File) {
     }
 
     if (!FORMATOS_IMAGEM.includes(format)) {
-        throw new ErroOperacaoVeiculo("Formato real da imagem não permitido. Utilize JPEG, PNG ou WebP.", 400);
+        throw new ErroOperacaoVeiculo(
+            "Formato real da imagem não permitido. Utilize JPEG, PNG ou WebP.",
+            400
+        );
     }
 
     if (width > MAX_IMAGE_WIDTH || height > MAX_IMAGE_HEIGHT) {
         throw new ErroOperacaoVeiculo(
-            `A imagem excede a resolução máxima de ${MAX_IMAGE_WIDTH}x${MAX_IMAGE_HEIGHT}px.`, 400
+            `A imagem excede a resolução máxima de ${MAX_IMAGE_WIDTH}x${MAX_IMAGE_HEIGHT}px.`,
+            400
         );
     }
 
@@ -147,10 +163,7 @@ router.get("/", async (req, res) => {
         const veiculos = await prisma.veiculo.findMany({
             include: {
                 imagens: {
-                    orderBy: [
-                        { ordem: "asc" },
-                        { id: "asc" },
-                    ],
+                    orderBy: [{ ordem: "asc" }, { id: "asc" }],
                     select: {
                         id: true,
                         url: true,
@@ -187,19 +200,31 @@ router.post("/operacoes", exigirAdmin, async (req, res) => {
     if (!entrada.success) return res.status(400).json({ ok: false, erro: "Operação inválida." });
     try {
         const { id, tipo } = entrada.data;
-        const operacao = await abrirOperacao(prisma, {
-            id, tipo, adminId: res.locals.usuario.id,
-            veiculoId: tipo === "EDICAO" ? entrada.data.veiculoId : null,
-        }, entrada.data.fotoIds);
+        const operacao = await abrirOperacao(
+            prisma,
+            {
+                id,
+                tipo,
+                adminId: res.locals.usuario.id,
+                veiculoId: tipo === "EDICAO" ? entrada.data.veiculoId : null,
+            },
+            entrada.data.fotoIds
+        );
         if (!operacao.hashConfirmacao) exigirOperacaoAtiva(operacao);
-        const objetos = operacao.hashConfirmacao ? [] : await prisma.objetoImagem.findMany({
-            where: { operacaoId: id, estado: "PRONTO" },
-            select: { fotoId: true, caminho: true },
-        });
+        const objetos = operacao.hashConfirmacao
+            ? []
+            : await prisma.objetoImagem.findMany({
+                  where: { operacaoId: id, estado: "PRONTO" },
+                  select: { fotoId: true, caminho: true },
+              });
         return res.json({
-            ok: true, id, expiraEm: operacao.expiraEm, resposta: operacao.resposta,
+            ok: true,
+            id,
+            expiraEm: operacao.expiraEm,
+            resposta: operacao.resposta,
             fotos: objetos.map(({ fotoId, caminho }) => ({
-                fotoId, url: storageImagens.getPublicUrl(caminho).data.publicUrl,
+                fotoId,
+                url: storageImagens.getPublicUrl(caminho).data.publicUrl,
             })),
         });
     } catch (erro) {
@@ -215,7 +240,9 @@ router.get("/operacoes/:operacaoId", exigirAdmin, async (req, res) => {
         const operacao = await prisma.operacaoVeiculo.findFirst({
             where: { id, adminId: res.locals.usuario.id },
             select: {
-                expiraEm: true, resposta: true, hashConfirmacao: true,
+                expiraEm: true,
+                resposta: true,
+                hashConfirmacao: true,
                 objetos: {
                     where: { estado: "PRONTO" },
                     select: { fotoId: true, caminho: true },
@@ -225,9 +252,13 @@ router.get("/operacoes/:operacaoId", exigirAdmin, async (req, res) => {
         if (!operacao) throw new ErroOperacaoVeiculo("Operação indisponível.", 404);
         if (!operacao.hashConfirmacao) exigirOperacaoAtiva(operacao);
         return res.json({
-            ok: true, id, expiraEm: operacao.expiraEm, resposta: operacao.resposta,
+            ok: true,
+            id,
+            expiraEm: operacao.expiraEm,
+            resposta: operacao.resposta,
             fotos: operacao.objetos.map(({ fotoId, caminho }) => ({
-                fotoId, url: storageImagens.getPublicUrl(caminho).data.publicUrl,
+                fotoId,
+                url: storageImagens.getPublicUrl(caminho).data.publicUrl,
             })),
         });
     } catch (erro) {
@@ -252,16 +283,30 @@ router.post("/", exigirAdmin, async (req, res) => {
     try {
         const id = lerUuid(req.header("x-operacao-id"));
         const resposta = await confirmarOperacao(
-            prisma, { id, adminId, tipo: "CADASTRO", veiculoId: null }, resultado.data, async (tx) => {
+            prisma,
+            { id, adminId, tipo: "CADASTRO", veiculoId: null },
+            resultado.data,
+            async (tx) => {
                 const objetos = await associarUploads(tx, id, imagens, storageBase);
-                const veiculo = await criarVeiculoNaTransacao(tx, registrarAuditoria, {
-                    ...dadosVeiculo,
-                    ...(imagens.length ? {
-                        imagens: { create: imagens.map((url, ordem) => ({
-                            url, ordem, objetoImagem: { connect: { id: objetos.get(url)! } },
-                        })) },
-                    } : {}),
-                }, adminId);
+                const veiculo = await criarVeiculoNaTransacao(
+                    tx,
+                    registrarAuditoria,
+                    {
+                        ...dadosVeiculo,
+                        ...(imagens.length
+                            ? {
+                                  imagens: {
+                                      create: imagens.map((url, ordem) => ({
+                                          url,
+                                          ordem,
+                                          objetoImagem: { connect: { id: objetos.get(url)! } },
+                                      })),
+                                  },
+                              }
+                            : {}),
+                    },
+                    adminId
+                );
                 return { ok: true, veiculo };
             }
         );
@@ -270,11 +315,15 @@ router.post("/", exigirAdmin, async (req, res) => {
         if (erro instanceof ErroOperacaoVeiculo) return responderErroOperacao(res, erro);
         capturarErro(erro, "database", "cadastrar_veiculo");
         logError("vehicle_create_failed", erro, {
-            component: "database", operation: "cadastrar_veiculo", status: 500,
+            component: "database",
+            operation: "cadastrar_veiculo",
+            status: 500,
         });
         try {
             await registrarAuditoria({
-                acao: AcaoAuditoria.VEICULO_CRIADO, resultado: ResultadoAuditoria.FALHA, adminId,
+                acao: AcaoAuditoria.VEICULO_CRIADO,
+                resultado: ResultadoAuditoria.FALHA,
+                adminId,
             });
         } catch (erroAuditoria) {
             capturarErro(erroAuditoria, "audit", "registrar_falha_criacao");
@@ -283,17 +332,7 @@ router.post("/", exigirAdmin, async (req, res) => {
     }
 });
 
-const limiteUpload = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: 60,
-    keyGenerator: (_req, res) => res.locals.usuario.id as string,
-    standardHeaders: "draft-8",
-    legacyHeaders: false,
-    handler: (_req, res) => {
-        Sentry.metrics.count("upload.rate_limited", 1);
-        return res.status(429).json({ ok: false, erro: "Muitos uploads. Aguarde alguns minutos." });
-    },
-});
+const limiteUpload = criarLimiteUpload(() => Sentry.metrics.count("upload.rate_limited", 1));
 
 router.post("/upload-imagens", exigirAdmin, limiteUpload, receberUmaImagem, async (req, res) => {
     const adminId = res.locals.usuario.id;
@@ -303,7 +342,13 @@ router.post("/upload-imagens", exigirAdmin, limiteUpload, receberUmaImagem, asyn
         const fotoId = lerUuid(req.header("x-foto-id"));
         const arquivo = (req.files as Express.Multer.File[] | undefined)?.[0];
         if (!arquivo) throw new ErroOperacaoVeiculo("Nenhuma fotografia enviada.", 400);
-        const { objeto, pronto } = await reservarUpload(prisma, operacaoId, adminId, fotoId, arquivo.buffer);
+        const { objeto, pronto } = await reservarUpload(
+            prisma,
+            operacaoId,
+            adminId,
+            fotoId,
+            arquivo.buffer
+        );
         const url = storageImagens.getPublicUrl(objeto.caminho).data.publicUrl;
         if (pronto) return res.json({ ok: true, urls: [url] });
 
@@ -316,14 +361,21 @@ router.post("/upload-imagens", exigirAdmin, limiteUpload, receberUmaImagem, asyn
             .toBuffer();
 
         const { error } = await storageImagens.upload(objeto.caminho, imagem, {
-            cacheControl: "31536000", upsert: false, contentType: "image/webp",
+            cacheControl: "31536000",
+            upsert: false,
+            contentType: "image/webp",
         });
         if (error) throw error;
         await concluirUpload(prisma, objeto.id, operacaoId, adminId, (tx) =>
-            registrarAuditoria({
-                acao: AcaoAuditoria.IMAGENS_UPLOAD, resultado: ResultadoAuditoria.SUCESSO,
-                adminId, detalhes: { quantidadeImagens: 1 },
-            }, tx)
+            registrarAuditoria(
+                {
+                    acao: AcaoAuditoria.IMAGENS_UPLOAD,
+                    resultado: ResultadoAuditoria.SUCESSO,
+                    adminId,
+                    detalhes: { quantidadeImagens: 1 },
+                },
+                tx
+            )
         );
         Sentry.metrics.count("upload.success", 1, { attributes: { component: "upload" } });
         return res.json({ ok: true, urls: [url] });
@@ -333,7 +385,8 @@ router.post("/upload-imagens", exigirAdmin, limiteUpload, receberUmaImagem, asyn
                 await prisma.objetoImagem.updateMany({
                     where: { id: objetoId, estado: "ENVIANDO" },
                     data: {
-                        estado: "DESCARTADO", limparApos: new Date(Date.now() + CARENCIA_LIMPEZA),
+                        estado: "DESCARTADO",
+                        limparApos: new Date(Date.now() + CARENCIA_LIMPEZA),
                         ultimaFalha: "Envio não confirmado.",
                     },
                 });
@@ -341,22 +394,29 @@ router.post("/upload-imagens", exigirAdmin, limiteUpload, receberUmaImagem, asyn
                 capturarErro(erroRegistro, "database", "registrar_upload_pendente");
             }
         }
-        if (erro instanceof ErroOperacaoVeiculo && !objetoId) return responderErroOperacao(res, erro);
+        if (erro instanceof ErroOperacaoVeiculo && !objetoId)
+            return responderErroOperacao(res, erro);
         capturarErro(erro, "upload", "upload_imagens");
         Sentry.metrics.count("upload.failure", 1, { attributes: { component: "upload" } });
         logError("image_upload_failed", erro, {
-            component: "upload", operation: "upload_imagens", status: 500,
+            component: "upload",
+            operation: "upload_imagens",
+            status: 500,
         });
         try {
             await registrarAuditoria({
-                acao: AcaoAuditoria.IMAGENS_UPLOAD, resultado: ResultadoAuditoria.FALHA,
-                adminId, detalhes: { motivo: "ERRO_UPLOAD" },
+                acao: AcaoAuditoria.IMAGENS_UPLOAD,
+                resultado: ResultadoAuditoria.FALHA,
+                adminId,
+                detalhes: { motivo: "ERRO_UPLOAD" },
             });
         } catch (erroAuditoria) {
             capturarErro(erroAuditoria, "audit", "registrar_falha_upload");
         }
         if (erro instanceof ErroOperacaoVeiculo) return responderErroOperacao(res, erro);
-        return res.status(500).json({ ok: false, erro: "Não foi possível enviar a fotografia. Tente novamente." });
+        return res
+            .status(500)
+            .json({ ok: false, erro: "Não foi possível enviar a fotografia. Tente novamente." });
     }
 });
 
@@ -447,10 +507,7 @@ router.get("/:id", async (req, res) => {
 
             include: {
                 imagens: {
-                    orderBy: [
-                        { ordem: "asc" },
-                        { id: "asc" },
-                    ],
+                    orderBy: [{ ordem: "asc" }, { id: "asc" }],
                     select: {
                         id: true,
                         url: true,
@@ -509,10 +566,7 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
 
     const { id } = resultadoParams.data;
 
-    const {
-        imagens: imagensEdicao,
-        ...dados
-    } = resultadoBody.data;
+    const { imagens: imagensEdicao, ...dados } = resultadoBody.data;
 
     const usuario = res.locals.usuario;
 
@@ -524,10 +578,7 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
                 where: { id },
                 include: {
                     imagens: {
-                        orderBy: [
-                            { ordem: "asc" },
-                            { id: "asc" },
-                        ],
+                        orderBy: [{ ordem: "asc" }, { id: "asc" }],
                     },
                 },
             });
@@ -637,8 +688,7 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
                 for (const imagem of imagensEdicao) {
                     if ("id" in imagem) {
                         idsMantidos.push(imagem.id);
-                    }
-                    else {
+                    } else {
                         urlsNovas.push(imagem.url);
                     }
                 }
@@ -648,30 +698,23 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
                     new Set(idsMantidos).size !== idsMantidos.length ||
                     new Set(urlsNovas).size !== urlsNovas.length
                 ) {
-                    throw new ErroOperacaoVeiculo(
-                        "Existem fotografias duplicadas na edição.", 400
-                    );
+                    throw new ErroOperacaoVeiculo("Existem fotografias duplicadas na edição.", 400);
                 }
 
                 //Validar propriedade das imagens existentes
-                const idsAtuais = new Set(
-                    existente.imagens.map((imagem) => imagem.id)
-                );
+                const idsAtuais = new Set(existente.imagens.map((imagem) => imagem.id));
 
                 if (idsMantidos.some((imagemId) => !idsAtuais.has(imagemId))) {
                     throw new ErroOperacaoVeiculo(
-                        "Uma das fotografias não pertence a este veículo.", 400
+                        "Uma das fotografias não pertence a este veículo.",
+                        400
                     );
                 }
 
                 //Comparar também a ordem
-                const listaAtual = existente.imagens.map(
-                    (imagem) => ({ id: imagem.id })
-                );
+                const listaAtual = existente.imagens.map((imagem) => ({ id: imagem.id }));
 
-                houveMudancaImagens = 
-                    JSON.stringify(imagensEdicao) !==
-                    JSON.stringify(listaAtual);
+                houveMudancaImagens = JSON.stringify(imagensEdicao) !== JSON.stringify(listaAtual);
 
                 if (houveMudancaImagens) {
                     camposAlterados.push("imagens");
@@ -681,7 +724,8 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
             if (camposAlterados.length === 0) {
                 const { imagens, ...veiculo } = existente;
                 return {
-                    ok: true, mensagem: "Nenhuma alteração foi realizada.",
+                    ok: true,
+                    mensagem: "Nenhuma alteração foi realizada.",
                     veiculo: { ...veiculo, imagens: imagens.map(imagemPublica) },
                 };
             }
@@ -697,10 +741,7 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
             // Sincronizar as fotografias
             let imagensRemovidas: typeof existente.imagens = [];
 
-            if (
-                imagensEdicao !== undefined &&
-                houveMudancaImagens
-            ) {
+            if (imagensEdicao !== undefined && houveMudancaImagens) {
                 const conjuntoMantidos = new Set(idsMantidos);
 
                 // Identificar arquivos removidos
@@ -715,14 +756,14 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
                         veiculoId: id,
                         ...(idsMantidos.length > 0
                             ? {
-                                id: {
-                                    notIn: idsMantidos
-                                },
-                            }
+                                  id: {
+                                      notIn: idsMantidos,
+                                  },
+                              }
                             : {}),
                     },
                 });
-                
+
                 // Atualizar ordem e inserir novos registros
                 for (const [ordem, imagem] of imagensEdicao.entries()) {
                     if ("id" in imagem) {
@@ -742,27 +783,22 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
                                 veiculoId: id,
                                 url: imagem.url,
                                 ordem,
-                            objetoImagemId: objetos.get(imagem.url)!,
+                                objetoImagemId: objetos.get(imagem.url)!,
                             },
                         });
                     }
                 }
-
             }
 
             // Atualiza os campos que mudaram
-            const atualizado =
-                await tx.veiculo.findUniqueOrThrow({
-                    where: { id },
-                    include: {
-                        imagens: {
-                            orderBy: [
-                                { ordem: "asc" },
-                                { id: "asc" },
-                            ],
-                        },
+            const atualizado = await tx.veiculo.findUniqueOrThrow({
+                where: { id },
+                include: {
+                    imagens: {
+                        orderBy: [{ ordem: "asc" }, { id: "asc" }],
                     },
-                });
+                },
+            });
 
             await registrarAuditoria(
                 {
@@ -778,14 +814,21 @@ router.patch("/:id", exigirAdmin, async (req, res) => {
             const pendente = await registrarImagensDesvinculadas(tx, imagensRemovidas, storageBase);
             const { imagens, ...veiculo } = atualizado;
             return {
-                ok: true, mensagem: "Veículo atualizado com sucesso.",
+                ok: true,
+                mensagem: "Veículo atualizado com sucesso.",
                 veiculo: { ...veiculo, imagens: imagens.map(imagemPublica) },
-                ...(pendente ? { aviso: "O veículo foi atualizado. A limpeza das fotografias removidas está pendente." } : {}),
+                ...(pendente
+                    ? {
+                          aviso: "O veículo foi atualizado. A limpeza das fotografias removidas está pendente.",
+                      }
+                    : {}),
             };
         }
         const resposta = await confirmarOperacao(
-            prisma, { id: operacaoId, adminId: usuario.id, tipo: "EDICAO", veiculoId: id },
-            resultadoBody.data, editar
+            prisma,
+            { id: operacaoId, adminId: usuario.id, tipo: "EDICAO", veiculoId: id },
+            resultadoBody.data,
+            editar
         );
         return res.json(resposta);
     } catch (error) {
@@ -845,13 +888,19 @@ router.patch("/:id/vendido", exigirAdmin, async (req, res) => {
             if (!veiculo) throw new ErroOperacaoVeiculo("Veículo não encontrado.", 404);
             await tx.veiculo.delete({ where: { id } });
             await incrementarVendaDoDia(tx);
-            await registrarAuditoria({
-                acao: AcaoAuditoria.VEICULO_VENDIDO, resultado: ResultadoAuditoria.SUCESSO,
-                adminId: usuario.id, veiculoId: id,
-            }, tx);
+            await registrarAuditoria(
+                {
+                    acao: AcaoAuditoria.VEICULO_VENDIDO,
+                    resultado: ResultadoAuditoria.SUCESSO,
+                    adminId: usuario.id,
+                    veiculoId: id,
+                },
+                tx
+            );
 
-            return await registrarImagensDesvinculadas(tx, veiculo.imagens, storageBase)
-                ? "pendente" : "nao_necessaria";
+            return (await registrarImagensDesvinculadas(tx, veiculo.imagens, storageBase))
+                ? "pendente"
+                : "nao_necessaria";
         });
 
         if (limpezaImagens === "pendente") {

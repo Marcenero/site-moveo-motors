@@ -66,10 +66,7 @@ function rotaPermitida(metodo: string, path: string[]): boolean {
 async function encaminhar(request: NextRequest, contexto: Contexto) {
     // Bloqueia chamadas de origens diferentes à aplicação.
     if (!["GET", "HEAD"].includes(request.method) && !origemAutorizada(request)) {
-        return NextResponse.json(
-            { ok: false, erro: "Origem não autorizada." },
-            { status: 403 }
-        );
+        return NextResponse.json({ ok: false, erro: "Origem não autorizada." }, { status: 403 });
     }
 
     const resultado = await verificarAdmin();
@@ -171,8 +168,14 @@ async function encaminhar(request: NextRequest, contexto: Contexto) {
         if (tipo) {
             respostaHeaders.set("Content-Type", tipo);
         }
-        const retryAfter = response.headers.get("Retry-After");
-        if (retryAfter) respostaHeaders.set("Retry-After", retryAfter);
+
+        for (const nome of ["Retry-After", "RateLimit", "RateLimit-Policy"]) {
+            const valor = response.headers.get(nome);
+
+            if (valor) {
+                respostaHeaders.set(nome, valor);
+            }
+        }
 
         respostaHeaders.set("Cache-Control", "no-store");
 
@@ -183,7 +186,10 @@ async function encaminhar(request: NextRequest, contexto: Contexto) {
     } catch (erro) {
         if (erro instanceof Error && erro.name === "TimeoutError") {
             return NextResponse.json(
-                { ok: false, erro: "O servidor demorou a responder. Repita a confirmação para retomar a operação." },
+                {
+                    ok: false,
+                    erro: "O servidor demorou a responder. Repita a confirmação para retomar a operação.",
+                },
                 { status: 504 }
             );
         }

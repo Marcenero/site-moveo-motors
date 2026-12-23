@@ -16,23 +16,39 @@ if (!segredo || Buffer.from(segredo, "base64").length !== 32) {
 
 const chave = Buffer.from(segredo, "base64");
 
-export async function exigirAdmin(req: Request, res: Response, next: NextFunction) {
+type ResultadoAdmin =
+    | {
+          ok: true;
+          usuario: {
+              id: string;
+              email: string;
+          };
+      }
+    | {
+          ok: false;
+          status: 401 | 403;
+          erro: string;
+      };
+
+async function verificarCredencialAdmin(req: Request): Promise<ResultadoAdmin> {
     const authorization = req.headers.authorization;
 
     if (!authorization?.startsWith("Bearer ")) {
-        return res.status(401).json({
+        return {
             ok: false,
+            status: 401,
             erro: "Autenticação necessária.",
-        });
+        };
     }
 
     const token = authorization.slice(7).trim();
 
     if (!token) {
-        return res.status(401).json({
+        return {
             ok: false,
+            status: 401,
             erro: "Credencial ausente.",
-        });
+        };
     }
 
     try {
@@ -48,22 +64,58 @@ export async function exigirAdmin(req: Request, res: Response, next: NextFunctio
         const id = payload.sub;
 
         if (!id || !email || !emailsAdministradores.has(email)) {
-            return res.status(403).json({
+            return {
                 ok: false,
+                status: 403,
                 erro: "Acesso não autorizado.",
-            });
+            };
         }
 
-        res.locals.usuario = {
-            id,
-            email,
+        return {
+            ok: true,
+            usuario: {
+                id,
+                email,
+            },
         };
-
-        return next();
     } catch {
-        return res.status(401).json({
+        return {
             ok: false,
+            status: 401,
             erro: "Credencial inválida ou expirada.",
+        };
+    }
+}
+
+// Identificação opcional para separar as cotas antes de processar o corpo.
+// Uma credencial ausente ou inválida nunca recebe a cota administrativa.
+export async function identificarAdmin(req: Request, res: Response, next: NextFunction) {
+    if (req.headers.authorization) {
+        const resultado = await verificarCredencialAdmin(req);
+
+        res.locals.resultadoAdmin = resultado;
+
+        if (resultado.ok) {
+            res.locals.usuario = resultado.usuario;
+        }
+    }
+
+    next();
+}
+
+export async function exigirAdmin(req: Request, res: Response, next: NextFunction) {
+    const resultado =
+        (res.locals.resultadoAdmin as ResultadoAdmin | undefined) ??
+        (await verificarCredencialAdmin(req));
+
+    if (!resultado.ok) {
+        return res.status(resultado.status).json({
+            ok: false,
+            erro: resultado.erro,
         });
     }
+
+    res.locals.usuario = resultado.usuario;
+
+    return next();
 }

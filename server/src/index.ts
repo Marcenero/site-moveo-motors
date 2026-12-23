@@ -9,15 +9,14 @@ import cors from "cors";
 import { getCorsOrigins } from "./services/corsOrigins.js";
 import helmet from "helmet";
 import multer from "multer";
-import { rateLimit } from "express-rate-limit";
+
+import { identificarAdmin } from "./middlewares/exigirAdmin.js";
+import { criarLimiteGeral } from "./middlewares/limitesRequisicao.js";
 
 import servicosRoutes from "./routes/rotas.js";
 import auditRoutes from "./routes/audit.js";
 import healthRoutes from "./routes/health.js";
-import {
-    ERRO_FORMATO_IMAGEM,
-    LIMITE_IMAGEM_MB,
-} from "./schemas/limitesImagens.js";
+import { ERRO_FORMATO_IMAGEM, LIMITE_IMAGEM_MB } from "./schemas/limitesImagens.js";
 
 const app = express();
 
@@ -63,26 +62,10 @@ app.use(
     })
 );
 
-//Rate limit geral
-const limiteGeral = rateLimit({
-    windowMs: 15 * 60 * 1000,
+// Rate limit por IP público ou administrador autenticado.
+app.use(identificarAdmin);
 
-    limit: 100,
-
-    standardHeaders: "draft-8",
-    legacyHeaders: false,
-
-    handler: (_req, res) => {
-        Sentry.metrics.count("http.rate_limited", 1);
-
-        return res.status(429).json({
-            ok: false,
-            erro: "Muitas requisições. Tente novamente em alguns minutos.",
-        });
-    },
-});
-
-app.use(limiteGeral);
+app.use(criarLimiteGeral(() => Sentry.metrics.count("http.rate_limited", 1)));
 
 //Body parser
 app.use(

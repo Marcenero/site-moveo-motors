@@ -1,6 +1,6 @@
 # Ciclo de vida das fotografias
 
-Cadastro e edição aceitam até 20 fotos JPEG, PNG ou WebP de 5 MiB cada. O navegador envia uma foto por requisição, sequencialmente, e o backend mantém a validação efetiva do conteúdo e das dimensões. O Sharp gera o WebP. O proxy administrativo autoriza a sessão e encaminha o multipart por streaming ao Express, com timeout de 30 segundos. O backend limita o upload a 60 requisições por administrador a cada 15 minutos, além do limite geral de HTTP. As respostas públicas preservam os campos anteriores e ordenam as fotos por `ordem` e `id`.
+Cadastro e edição aceitam até 20 fotos JPEG, PNG ou WebP de 5 MiB cada. O navegador envia uma foto por requisição, sequencialmente, e o backend mantém a validação efetiva do conteúdo e das dimensões. O Sharp gera o WebP. O proxy administrativo autoriza a sessão e encaminha o multipart por streaming ao Express, com timeout de 30 segundos. O backend limita o upload a 120 requisições por administrador a cada 15 minutos, incluídas na cota administrativa de 240 requisições por janela. A cota pública permanece em 100 requisições por IP. Consulte [limites de requisição](limites-requisicao.md).
 
 ## Contrato administrativo
 
