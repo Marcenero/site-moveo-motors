@@ -31,9 +31,9 @@ export const metadata: Metadata = {
 
 const valores = [
     {
-        titulo: "Procedência",
+        titulo: "Confiança",
         descricao:
-            "Priorizamos a procedência dos veículos que selecionamos para o estoque.",
+            "Acreditamos que a escolha de um veículo deve ser feita com tranquilidade e confiança.",
         Icone: SearchCheck,
     },
     {
