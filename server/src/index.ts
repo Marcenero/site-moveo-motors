@@ -13,7 +13,7 @@ import multer from "multer";
 import { identificarAdmin } from "./middlewares/exigirAdmin.js";
 import { criarLimiteGeral } from "./middlewares/limitesRequisicao.js";
 
-import servicosRoutes from "./routes/rotas.js";
+import veiculosRoutes from "./routes/veiculos/index.js";
 import auditRoutes from "./routes/audit.js";
 import healthRoutes from "./routes/health.js";
 import { ERRO_FORMATO_IMAGEM, LIMITE_IMAGEM_MB } from "./schemas/limitesImagens.js";
@@ -91,7 +91,7 @@ app.use((req, res, next) => {
 });
 
 //Rotas
-app.use("/veiculos", servicosRoutes);
+app.use("/veiculos", veiculosRoutes);
 app.use("/audit", auditRoutes);
 app.use("/health", healthRoutes);
 
