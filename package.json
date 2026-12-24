@@ -9,7 +9,7 @@
     "description": "",
     "main": "index.js",
     "scripts": {
-        "test": "npm run test -w server",
+        "test": "npm run test:server && npm run test:client",
         "dev:client": "npm run dev -w client",
         "dev:server": "npm run dev -w server",
         "build:client": "npm run build -w client",
@@ -17,7 +17,12 @@
         "typecheck:server": "npm run typecheck -w server",
         "start:client": "npm run start -w client",
         "format": "prettier --write .",
-        "format:check": "prettier --check ."
+        "format:check": "prettier --check .",
+        "test:server": "npm run test -w server",
+        "test:client": "npm run test -w client",
+        "test:e2e": "node e2e/run.mjs",
+        "test:e2e:public": "node e2e/run.mjs --public",
+        "typecheck:e2e": "npm exec -w client -- tsc --noEmit -p ../e2e/tsconfig.json"
     },
     "repository": {
         "type": "git",
@@ -34,10 +39,11 @@
         "axios": "^1.14.0",
         "express-rate-limit": "^8.6.2",
         "leaflet": "^1.9.4",
-        "react": "^19.2.4"
+        "react": "19.2.4"
     },
     "devDependencies": {
-        "@types/node": "^26.2.0"
+        "@types/node": "^26.2.0",
+        "jsdom": "^28.1.0"
     },
     "overrides": {
         "deepmerge-ts": "8.0.2",

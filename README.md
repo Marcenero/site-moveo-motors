@@ -212,6 +212,8 @@ A configuração do deploy é independente do provedor. O roteiro contempla fron
 
 ## Documentação técnica
 
+- [Testes automatizados de frontend e E2E](docs/testes-automatizados.md)
+
 - [Integração contínua e diagnóstico de falhas](docs/integracao-continua.md)
 - [Matriz de ambientes, deploy e homologação](docs/ambientes-deploy.md)
 - [Build e testes locais](server/docs/desenvolvimento-local.md)

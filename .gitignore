@@ -56,3 +56,7 @@ next-env.d.ts
 # Docs LGPD e worktree
 .lgpd/
 .worktrees/
+
+# Playwright
+playwright-report/
+test-results/

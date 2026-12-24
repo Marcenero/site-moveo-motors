@@ -13,7 +13,7 @@ Na raiz do repositório:
 npm ci
 npm run build:server
 npm run typecheck:server
-npm test
+npm run test:server
 ```
 
 O build gera o Prisma Client e compila o TypeScript sem acesso ao banco nem publicação de sourcemaps. Não substitua esse comando por `npm run build -w server`, reservado ao deploy com Sentry.
@@ -59,15 +59,19 @@ $env:NEXT_PUBLIC_SUPABASE_ANON_KEY = "ci-placeholder-not-a-real-key"
 npm exec -w client -- next typegen
 npm exec -w client -- tsc --noEmit
 npm run lint -w client
-npm run test -w client --if-present
+npm run test:client
 npm run build:client
 ```
 
 Em Bash, use `export NOME="valor"`. Use uma sessão de terminal sem arquivos de ambiente de produção. Os valores acima são apenas para o build; não use essa compilação para publicar o site. O Next.js pode precisar de acesso à rede para baixar as fontes Geist de `next/font/google`, mas não precisa de acesso a uma API real.
 
-A suíte própria de frontend da issue #136 ainda não existe nesta branch. O job informa sua ausência e passa a executá-la quando `client/package.json` declarar o script `test`; se o script existir e falhar, o job falha. Parte das regressões do frontend já está em `server/tests/*.test.mjs`.
+A suíte de frontend (issue #136) usa Vitest e React Testing Library e é obrigatória no job Frontend.
 
-A suíte E2E da issue #137 deve ser conectada em um job próprio quando estiver disponível, com o navegador, frontend, API, Auth, Storage e banco isolados, sem credenciais de produção. Os testes PostgreSQL não substituem E2E.
+## End-to-end
+
+O job E2E instala o Chromium do Playwright e a CLI do Supabase, cria uma stack local descartável, aplica as migrations, semeia dados sintéticos e testa os fluxos públicos e administrativos (issue #137). Em caso de falha, traces e screenshots são disponibilizados como artifacts por sete dias.
+
+Consulte [Testes automatizados](testes-automatizados.md) para executar a suíte localmente. Os testes PostgreSQL do job Backend não substituem os testes E2E.
 
 ## Diagnóstico de falhas
 
@@ -76,8 +80,8 @@ A suíte E2E da issue #137 deve ser conectada em um job próprio quando estiver 
 3. Se `npm ci` falhar, verifique a consistência do lockfile da raiz e dos manifests dos workspaces. Não use `npm install` no workflow para contornar divergências.
 4. Se a integração falhar, confira o health check do PostgreSQL, a conexão em loopback e a migration ou teste indicado.
 5. Se o build do Next.js falhar, confira as variáveis de teste, a geração de tipos e, quando o erro for de fontes, a conectividade com o Google Fonts.
-6. Corrija o problema, execute novamente e verifique que ambos os checks (Backend e Frontend) ficaram verdes.
+6. Corrija o problema, execute novamente e verifique que os três checks (Backend, Frontend e E2E) ficaram verdes.
 
-O workflow usa permissões de leitura, não recebe secrets de produção e não publica artefatos externos. O cache contém dependências npm, não dados de banco. Não inclua dumps, variáveis reais ou tokens nos logs.
+O workflow usa permissões de leitura, não recebe secrets de produção e não realiza deploy nem publica sourcemaps; preserva apenas evidências sintéticas do E2E. O cache contém dependências npm, não dados de banco. Não inclua dumps, variáveis reais ou tokens nos logs.
 
-Para impedir merges com falhas, configure uma regra de proteção da branch de destino exigindo os checks Backend e Frontend após a primeira execução bem-sucedida. Essa configuração é feita nas configurações do repositório, não no YAML.
+Para impedir merges com falhas, configure uma regra de proteção da branch de destino exigindo os checks Backend, Frontend e E2E após a primeira execução bem-sucedida. Essa configuração é feita nas configurações do repositório, não no YAML.
