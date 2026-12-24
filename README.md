@@ -148,6 +148,7 @@ npm ci
 npm run build:server
 npm test
 npm run typecheck:server
+npm exec -w client -- next typegen
 npm exec -w client -- tsc --noEmit
 npm run lint -w client
 ```
@@ -208,8 +209,10 @@ A configuração do deploy é independente do provedor. O roteiro contempla fron
 
 **Atenção:** no estado atual da `develop`, a página `/sobre` ainda define `noindex` e `nofollow` explicitamente. Antes de publicar a nova página institucional, revise esse bloqueio e o título temporário da versão alternativa para que os metadados sigam a configuração do ambiente. A diretiva de indexação não substitui controle de acesso.
 
+
 ## Documentação técnica
 
+- [Integração contínua e diagnóstico de falhas](docs/integracao-continua.md)
 - [Matriz de ambientes, deploy e homologação](docs/ambientes-deploy.md)
 - [Build e testes locais](server/docs/desenvolvimento-local.md)
 - [Segurança do banco de dados, autenticação e Storage](server/docs/seguranca-banco-de-dados.md)

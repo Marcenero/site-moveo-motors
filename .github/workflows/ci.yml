@@ -1,0 +1,120 @@
+
+name: CI
+
+on:
+    push:
+        branches:
+            - main
+            - develop
+            - Marcelo
+            - "ci/**"
+    pull_request:
+        branches:
+            - main
+            - develop
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    backend:
+        name: Backend
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+
+        services:
+            postgres:
+                image: postgres:16
+                env:
+                    POSTGRES_USER: moveo_ci
+                    POSTGRES_PASSWORD: moveo_ci_local
+                    POSTGRES_DB: moveo_integracao_ci
+                ports:
+                    - 5432/tcp
+                options: >-
+                    --health-cmd "pg_isready -U moveo_ci -d moveo_integracao_ci"
+                    --health-interval 10s
+                    --health-timeout 5s
+                    --health-retries 5
+
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: "22.x"
+                  cache: npm
+                  cache-dependency-path: package-lock.json
+
+            - name: Instalar dependências
+              run: npm ci
+
+            - name: Gerar Prisma Client e compilar backend
+              run: npm run build:server
+
+            - name: Verificar tipos do backend
+              run: npm run typecheck:server
+
+            - name: Executar testes automatizados
+              run: npm test
+
+            - name: Executar integração com PostgreSQL descartável
+              env:
+                  MOVEO_INTEGRATION_DATABASE_URL: postgresql://moveo_ci:moveo_ci_local@127.0.0.1:${{ job.services.postgres.ports[5432] }}/moveo_integracao_ci
+              run: node --test server/tests/integracao-postgres.mjs
+
+    frontend:
+        name: Frontend
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+
+        env:
+            NEXT_TELEMETRY_DISABLED: "1"
+            NEXT_PUBLIC_DEPLOY_ENV: development
+            NEXT_PUBLIC_SITE_URL: http://localhost:3000
+            NEXT_PUBLIC_API_URL: http://localhost:3001
+            API_URL: http://localhost:3001
+            BACKEND_INTERNAL_URL: http://localhost:3001
+            NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+            NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-not-a-real-key
+
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: "22.x"
+                  cache: npm
+                  cache-dependency-path: package-lock.json
+
+            - name: Instalar dependências
+              run: npm ci
+
+            - name: Gerar tipos do Next.js
+              run: npm exec -w client -- next typegen
+
+            - name: Verificar tipos do frontend
+              run: npm exec -w client -- tsc --noEmit
+
+            - name: Executar ESLint
+              run: npm run lint -w client
+
+            - name: Executar testes do frontend, quando disponíveis
+              run: |
+                  if node -e "process.exit(require('./client/package.json').scripts?.test ? 0 : 1)"; then
+                      npm run test -w client
+                  else
+                      echo "Suíte própria do frontend ainda não configurada (issue #136)."
+                  fi
+
+            - name: Compilar frontend
+              run: npm run build:client
