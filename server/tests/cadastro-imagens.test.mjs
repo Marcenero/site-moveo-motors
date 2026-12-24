@@ -21,7 +21,12 @@ const imagensJs = compilar("../../client/src/lib/imagensVeiculo.ts");
 
 function carregar(js, imports, globals = {}) {
     const module = { exports: {} };
-    vm.runInNewContext(js, { module, exports: module.exports, require: (nome) => imports[nome], ...globals });
+    vm.runInNewContext(js, {
+        module,
+        exports: module.exports,
+        require: (nome) => imports[nome],
+        ...globals,
+    });
     return module.exports;
 }
 
@@ -47,13 +52,20 @@ const encontrar = (no, condicao) => [...buscar(no, condicao)][0];
 const foto = (nome, tipo = "image/jpeg", tamanho = 1) =>
     new File([new Uint8Array(tamanho)], nome, { type: tipo });
 const urlFoto = (nome) => `https://storage.example.invalid/${nome}`;
-const uploads = (nomes) => nomes.map((nome) => ({
-    caminho: "/veiculos/upload-imagens", arquivos: [nome],
-}));
+const uploads = (nomes) =>
+    nomes.map((nome) => ({
+        caminho: "/veiculos/upload-imagens",
+        arquivos: [nome],
+    }));
 
-function montarFormulario({ editar = false, imagensExistentes = [], persistencia = {
-    sessao: new Map(), operacoes: new Map(),
-} } = {}) {
+function montarFormulario({
+    editar = false,
+    imagensExistentes = [],
+    persistencia = {
+        sessao: new Map(),
+        operacoes: new Map(),
+    },
+} = {}) {
     const estado = [];
     const efeitos = [];
     const revogadas = [];
@@ -64,20 +76,30 @@ function montarFormulario({ editar = false, imagensExistentes = [], persistencia
     let indice = 0;
     let montado = false;
     class UrlPreview extends URL {
-        static createObjectURL() { return `blob:${randomUUID()}`; }
-        static revokeObjectURL(url) { revogadas.push(url); }
+        static createObjectURL() {
+            return `blob:${randomUUID()}`;
+        }
+        static revokeObjectURL(url) {
+            revogadas.push(url);
+        }
     }
     class Formulario extends FormData {
-        constructor() { super(); this.set("nome", "Veículo sintético"); }
+        constructor() {
+            super();
+            this.set("nome", "Veículo sintético");
+        }
     }
 
     const react = {
         useState(inicial) {
             const posicao = indice++;
             if (!montado) estado[posicao] = inicial;
-            return [estado[posicao], (valor) => {
-                estado[posicao] = typeof valor === "function" ? valor(estado[posicao]) : valor;
-            }];
+            return [
+                estado[posicao],
+                (valor) => {
+                    estado[posicao] = typeof valor === "function" ? valor(estado[posicao]) : valor;
+                },
+            ];
         },
         useRef(inicial) {
             const posicao = indice++;
@@ -96,7 +118,8 @@ function montarFormulario({ editar = false, imagensExistentes = [], persistencia
                     persistencia.operacoes.set(id, { prontas: new Map(), resposta: null });
                 }
                 const operacao = persistencia.operacoes.get(id);
-                const fotos = fotoIds.filter((fotoId) => operacao.prontas.has(fotoId))
+                const fotos = fotoIds
+                    .filter((fotoId) => operacao.prontas.has(fotoId))
                     .map((fotoId) => ({ fotoId, url: operacao.prontas.get(fotoId) }));
                 return Response.json({ id, fotos, resposta: operacao.resposta });
             }
@@ -106,11 +129,17 @@ function montarFormulario({ editar = false, imagensExistentes = [], persistencia
                 const resposta = respostasUpload.shift();
                 if (resposta && resposta !== "perdida") return resposta;
                 const urls = arquivos.map(urlFoto);
-                persistencia.operacoes.get(headers["x-operacao-id"]).prontas.set(headers["x-foto-id"], urls[0]);
+                persistencia.operacoes
+                    .get(headers["x-operacao-id"])
+                    .prontas.set(headers["x-foto-id"], urls[0]);
                 if (resposta === "perdida") throw new Error("Resposta do upload perdida");
                 return Response.json({ urls });
             }
-            requisicoes.push({ caminho, imagens: JSON.parse(body).imagens, ...(editar && { method }) });
+            requisicoes.push({
+                caminho,
+                imagens: JSON.parse(body).imagens,
+                ...(editar && { method }),
+            });
             chavesConfirmadas.push(headers["x-operacao-id"]);
             if (respostasCadastro[0] === "perdida") {
                 respostasCadastro.shift();
@@ -131,22 +160,30 @@ function montarFormulario({ editar = false, imagensExistentes = [], persistencia
             removeItem: (chave) => persistencia.sessao.delete(chave),
         },
         FormData: Formulario,
-        fetch: async () => Response.json({ veiculo: { imagens: imagensExistentes, outras_infos: [] } }),
+        fetch: async () =>
+            Response.json({ veiculo: { imagens: imagensExistentes, outras_infos: [] } }),
     };
     const imagens = carregar(imagensJs, { react, "./adminFetch": api }, globals);
     const raiz = editar ? "../../../.." : "../../..";
-    const { default: FormularioVeiculo } = carregar(editar ? edicaoJs : cadastroJs, {
-        ...runtime,
-        react,
-        "next/navigation": { useRouter: () => ({ push() {} }), useParams: () => ({ id: "42" }) },
-        "next/link": { default: "link" },
-        "lucide-react": { ArrowLeft: "seta" },
-        [`${raiz}/components/admin/veiculos/GaleriaOrdenavel`]: galerias,
-        [`${raiz}/lib/logger`]: { logError() {} },
-        [`${raiz}/lib/env.client`]: { getPublicApiUrl: () => "https://example.invalid" },
-        [`${raiz}/lib/adminFetch`]: api,
-        [`${raiz}/lib/imagensVeiculo`]: imagens,
-    }, globals);
+    const { default: FormularioVeiculo } = carregar(
+        editar ? edicaoJs : cadastroJs,
+        {
+            ...runtime,
+            react,
+            "next/navigation": {
+                useRouter: () => ({ push() {} }),
+                useParams: () => ({ id: "42" }),
+            },
+            "next/link": { default: "link" },
+            "lucide-react": { ArrowLeft: "seta" },
+            [`${raiz}/components/admin/veiculos/GaleriaOrdenavel`]: galerias,
+            [`${raiz}/lib/logger`]: { logError() {} },
+            [`${raiz}/lib/env.client`]: { getPublicApiUrl: () => "https://example.invalid" },
+            [`${raiz}/lib/adminFetch`]: api,
+            [`${raiz}/lib/imagensVeiculo`]: imagens,
+        },
+        globals
+    );
 
     function render() {
         indice = 0;
@@ -156,13 +193,19 @@ function montarFormulario({ editar = false, imagensExistentes = [], persistencia
     }
 
     const galeria = () => encontrar(render(), (no) => no.type === galerias.GaleriaOrdenavel);
-    const botao = (texto) => encontrar(render(), (no) =>
-        no.type === "button" && no.props.children === texto
-    ).props.onClick;
+    const botao = (texto) =>
+        encontrar(render(), (no) => no.type === "button" && no.props.children === texto).props
+            .onClick;
 
     return {
-        render, galeria, revogadas, requisicoes, respostasUpload, respostasCadastro,
-        chavesConfirmadas, persistencia,
+        render,
+        galeria,
+        revogadas,
+        requisicoes,
+        respostasUpload,
+        respostasCadastro,
+        chavesConfirmadas,
+        persistencia,
         desmontar: () => efeitos.forEach((limpar) => limpar?.()),
         fotos: () => Array.from(galeria().props.fotos),
         adicionar(...arquivos) {
@@ -199,7 +242,8 @@ test("cadastro sem fotografias pula o upload e com uma fotografia envia sua URL"
         await cadastro.confirmar();
         assert.equal(cadastro.requisicoes.length, nomes.length + 1);
         assert.deepEqual(cadastro.requisicoes.at(-1), {
-            caminho: "/veiculos", imagens: nomes.map(urlFoto),
+            caminho: "/veiculos",
+            imagens: nomes.map(urlFoto),
         });
     }
 });
@@ -246,16 +290,25 @@ test("aceita exatamente 20 fotos e rejeita excedentes, formatos inválidos e tam
         foto("a.jpg", "image/jpeg", 5 * 1024 * 1024),
         foto("grande.jpg", "image/jpeg", 5 * 1024 * 1024 + 1),
         foto("vazia.jpg", "image/jpeg", 0),
-        foto("animada.gif", "image/gif"),
+        foto("animada.gif", "image/gif")
     );
-    assert.deepEqual(cadastro.fotos().map(({ arquivo }) => arquivo.name), ["a.jpg"]);
-    assert.match(encontrar(cadastro.render(), (no) => no.props.role === "alert").props.children, /5 MB/);
+    assert.deepEqual(
+        cadastro.fotos().map(({ arquivo }) => arquivo.name),
+        ["a.jpg"]
+    );
+    assert.match(
+        encontrar(cadastro.render(), (no) => no.props.role === "alert").props.children,
+        /5 MB/
+    );
     cadastro.adicionar(...Array.from({ length: 19 }, (_, i) => foto(`${i}.jpg`)));
     assert.equal(cadastro.fotos().length, 20);
     assert.ok(encontrar(cadastro.render(), (no) => no.props.role === "status"));
     cadastro.adicionar(foto("extra.jpg"));
     assert.equal(cadastro.fotos().length, 20);
-    assert.match(encontrar(cadastro.render(), (no) => no.props.role === "alert").props.children, /excedentes/);
+    assert.match(
+        encontrar(cadastro.render(), (no) => no.props.role === "alert").props.children,
+        /excedentes/
+    );
     cadastro.revisar();
     await cadastro.confirmar();
     assert.equal(cadastro.requisicoes.slice(0, -1).flatMap(({ arquivos }) => arquivos).length, 20);
@@ -269,6 +322,24 @@ test("falhas no upload bloqueiam o POST e permitem nova tentativa na mesma ordem
     cadastro.revisar();
     const falhas = [
         [Response.json({ erro: "Falha simulada" }, { status: 500 }), /Falha simulada/],
+        [
+            Response.json(
+                {
+                    erro: "Limite de uploads atingido. Aguarde 42 segundos e tente novamente.",
+                },
+                {
+                    status: 429,
+                }
+            ),
+            /Aguarde 42 segundos/,
+        ],
+
+        [
+            new Response("Too Many Requests", {
+                status: 429,
+            }),
+            /Limite de requisições atingido/,
+        ],
         [
             Response.json({ erro: "Uma das imagens excede o limite de 5 MB." }, { status: 413 }),
             /limite de 5 MB/,
@@ -284,7 +355,9 @@ test("falhas no upload bloqueiam o POST e permitem nova tentativa na mesma ordem
         await envio;
         const alerta = encontrar(cadastro.render(), (no) => no.props.role === "alert");
         assert.match(alerta.props.children, mensagem);
-        assert.ok(cadastro.requisicoes.every(({ caminho }) => caminho === "/veiculos/upload-imagens"));
+        assert.ok(
+            cadastro.requisicoes.every(({ caminho }) => caminho === "/veiculos/upload-imagens")
+        );
     }
     const envio = cadastro.confirmar();
     const bloqueado = encontrar(cadastro.render(), (no) => no.props.children === "Cadastrando...");
@@ -303,7 +376,13 @@ test("galeria compartilhada mantém IDs de fotos existentes ao misturá-las com 
     const existente = { chave: "existente-7", id: 7, url: urlFoto("antiga.webp") };
     const nova = { chave: "nova", url: "blob:nova", arquivo: foto("nova.jpg") };
     let fotos = [existente, nova];
-    const props = { fotos, setFotos: (atualizar) => { fotos = atualizar(fotos); }, remover() {} };
+    const props = {
+        fotos,
+        setFotos: (atualizar) => {
+            fotos = atualizar(fotos);
+        },
+        remover() {},
+    };
     moverPorBotao(galerias.GaleriaOrdenavel(props), 0, "frente");
     assert.deepEqual(Array.from(fotos), [nova, existente]);
     const arraste = galerias.GaleriaOrdenavel({ ...props, fotos, desabilitado: true });
@@ -320,7 +399,10 @@ test("falha no POST mantém a revisão e a ordem para nova confirmação", async
     cadastro.respostasCadastro.push(Response.json({ erro: "Falha no cadastro" }, { status: 500 }));
     await cadastro.confirmar();
     const dialogo = encontrar(cadastro.render(), (no) => no.props.role === "dialog");
-    assert.equal(encontrar(dialogo, (no) => no.props.role === "alert").props.children, "Falha no cadastro");
+    assert.equal(
+        encontrar(dialogo, (no) => no.props.role === "alert").props.children,
+        "Falha no cadastro"
+    );
     assert.deepEqual(cadastro.revogadas, []);
     await cadastro.confirmar();
     const ordem = ["b.jpg", "a.jpg"];
@@ -347,7 +429,9 @@ test("edição rejeita contagem e URLs inválidas e mantém IDs, ordem e envio �
     for (const urls of [[], ["blob:preview"]]) {
         edicao.respostasUpload.push(Response.json({ urls }));
         await edicao.confirmar();
-        assert.ok(edicao.requisicoes.every(({ caminho }) => caminho === "/veiculos/upload-imagens"));
+        assert.ok(
+            edicao.requisicoes.every(({ caminho }) => caminho === "/veiculos/upload-imagens")
+        );
         const dialogo = encontrar(edicao.render(), (no) => no.props.role === "dialog");
         assert.ok(encontrar(dialogo, (no) => no.props.role === "alert"));
     }
@@ -359,7 +443,8 @@ test("edição rejeita contagem e URLs inválidas e mantém IDs, ordem e envio �
     assert.deepEqual(edicao.requisicoes, [
         ...uploads(["a.jpg", "a.jpg", "a.jpg", "b.jpg"]),
         {
-            caminho: "/veiculos/42", method: "PATCH",
+            caminho: "/veiculos/42",
+            method: "PATCH",
             imagens: [{ url: urlFoto("a.jpg") }, { id: 7 }, { url: urlFoto("b.jpg") }],
         },
     ]);
@@ -374,9 +459,13 @@ test("cadastro retoma uma confirmação com resposta perdida após remontar a p�
     cadastro.revisar();
     cadastro.respostasCadastro.push("perdida");
     await cadastro.confirmar();
-    assert.deepEqual(cadastro.requisicoes, [...uploads(["a.jpg"]), {
-        caminho: "/veiculos", imagens: [urlFoto("a.jpg")],
-    }]);
+    assert.deepEqual(cadastro.requisicoes, [
+        ...uploads(["a.jpg"]),
+        {
+            caminho: "/veiculos",
+            imagens: [urlFoto("a.jpg")],
+        },
+    ]);
     cadastro.desmontar();
 
     const retomado = montarFormulario({ persistencia: cadastro.persistencia });
